@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/attachment.dart';
 import '../constants/app_colors.dart';
 import 'attachment_thumbnail_view.dart';
+import 'tactile_wrapper.dart';
 
 enum FolderLevel { year, month, day, files }
 
@@ -145,12 +146,14 @@ class _InvoiceFolderViewState extends State<InvoiceFolderView> {
   }
 
   Widget _crumbItem(String label, {required bool isLast, required VoidCallback onTap, required AppColorScheme colors}) {
-    return GestureDetector(
+    return TactileWrapper(
       onTap: isLast ? null : onTap,
-      child: Text(
+      builder: (context, isActive) => Text(
         label,
         style: TextStyle(
-          color: isLast ? colors.hero : colors.textSecondary,
+          color: isLast
+              ? colors.hero
+              : (isActive ? colors.textPrimary : colors.textSecondary),
           fontWeight: isLast ? FontWeight.bold : FontWeight.w500,
           fontSize: 13,
         ),
@@ -215,13 +218,14 @@ class _InvoiceFolderViewState extends State<InvoiceFolderView> {
       ),
       itemBuilder: (context, index) {
         final item = items[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(16),
+        return TactileWrapper(
+          enableHaptics: true,
           onTap: () => onSelect(index),
-          child: Container(
+          builder: (context, isActive) => AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: colors.card,
+              color: isActive ? colors.cardLight : colors.card,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: colors.cardLight.withValues(alpha: 0.7)),
             ),
@@ -259,31 +263,38 @@ class _InvoiceFolderViewState extends State<InvoiceFolderView> {
       ),
       itemBuilder: (context, index) {
         final file = files[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(16),
+        return TactileWrapper(
+          enableHaptics: true,
           onTap: () => widget.onFileTap(files, index),
-          child: Column(
+          builder: (context, isActive) => Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // 1. Exact replica of folder card container & aspect ratio
               AspectRatio(
                 aspectRatio: 0.95,
-                child: Container(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
                   decoration: BoxDecoration(
-                    color: colors.card,
+                    color: isActive ? colors.cardLight : colors.card,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: colors.cardLight.withValues(alpha: 0.7),
+                      color: isActive
+                          ? colors.hero.withValues(alpha: 0.5)
+                          : colors.cardLight.withValues(alpha: 0.7),
                     ),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: Center(
-                    child: AttachmentThumbnailView(
-                      attachment: file,
-                      size: double.infinity,
-                      borderRadius: 0,
-                      fit: BoxFit.cover,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 150),
+                    opacity: isActive ? 0.85 : 1.0,
+                    child: Center(
+                      child: AttachmentThumbnailView(
+                        attachment: file,
+                        size: double.infinity,
+                        borderRadius: 0,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
@@ -301,7 +312,7 @@ class _InvoiceFolderViewState extends State<InvoiceFolderView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: colors.textSecondary,
+                    color: isActive ? colors.textPrimary : colors.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.normal,
                   ),

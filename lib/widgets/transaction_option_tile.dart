@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../constants/app_colors.dart';
+import 'tactile_wrapper.dart';
 
 class TransactionOptionTile extends StatefulWidget {
   final String? svgAssetPath;
@@ -28,86 +29,79 @@ class TransactionOptionTile extends StatefulWidget {
 }
 
 class _TransactionOptionTileState extends State<TransactionOptionTile> {
-  bool _isHovered = false;
-
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-          decoration: BoxDecoration(
-            color: _isHovered
-                ? colors.cardLight.withValues(alpha: 0.5)
-                : colors.cardLight.withValues(alpha: 0.0),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: Center(
-                  child: widget.svgAssetPath != null
-                      ? SvgPicture.asset(
-                          widget.svgAssetPath!,
-                          width: 20,
-                          height: 20,
-                          fit: BoxFit.contain,
-                          colorFilter: ColorFilter.mode(
-                            colors.textPrimary,
-                            BlendMode.srcIn,
-                          ),
-                        )
-                      : Icon(
-                          widget.icon,
-                          size: 20,
-                          color: colors.textPrimary,
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: widget.onTap,
+      builder: (context, isActive) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        decoration: BoxDecoration(
+          color: isActive
+              ? colors.cardLight.withValues(alpha: 0.5)
+              : colors.cardLight.withValues(alpha: 0.0),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Center(
+                child: widget.svgAssetPath != null
+                    ? SvgPicture.asset(
+                        widget.svgAssetPath!,
+                        width: 20,
+                        height: 20,
+                        fit: BoxFit.contain,
+                        colorFilter: ColorFilter.mode(
+                          colors.textPrimary,
+                          BlendMode.srcIn,
                         ),
+                      )
+                    : Icon(
+                        widget.icon,
+                        size: 20,
+                        color: colors.textPrimary,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                widget.title,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  widget.title,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                  ),
+            ),
+            if (widget.trailingWidget != null)
+              widget.trailingWidget!
+            else if (widget.value != null)
+              Text(
+                widget.value!,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              if (widget.trailingWidget != null)
-                widget.trailingWidget!
-              else if (widget.value != null)
-                Text(
-                  widget.value!,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right,
-                color: colors.textSecondary,
-                size: 18,
-              ),
-            ],
-          ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right,
+              color: colors.textSecondary,
+              size: 18,
+            ),
+          ],
         ),
       ),
     );

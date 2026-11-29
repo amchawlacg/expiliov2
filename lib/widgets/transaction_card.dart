@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart'; // 👈 Added flutter_svg
 import '../models/transaction.dart';
 import '../constants/app_colors.dart';
 import '../constants/currency_constants.dart'; // Adjust path if needed
+import 'tactile_wrapper.dart';
 
 class TransactionCard extends StatefulWidget {
   final TransactionModel transaction;
@@ -25,7 +26,6 @@ class TransactionCard extends StatefulWidget {
 }
 
 class _TransactionCardState extends State<TransactionCard> {
-  bool isHovering = false;
 
   Color _getAmountColor(BuildContext context, String type) {
     final colors = context.colors;
@@ -109,125 +109,119 @@ class _TransactionCardState extends State<TransactionCard> {
 
     final categoryColor = _getCategoryColor(transaction.category ?? "");
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => isHovering = true),
-      onExit: (_) => setState(() => isHovering = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: isHovering
-                ? colors.cardLight.withValues(alpha: 0.5)
-                : colors.cardLight.withValues(alpha: 0.0),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              // WITH THIS:
-              SvgPicture.asset(
-                _getCategoryIconPath(
-                  transaction.category,
-                  transaction.subCategory,
-                ),
-                width: 24,
-                height: 24,
-                fit: BoxFit.contain,
-                colorFilter: ColorFilter.mode(categoryColor, BlendMode.srcIn),
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: widget.onTap,
+      builder: (context, isActive) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: isActive
+              ? colors.cardLight.withValues(alpha: 0.5)
+              : colors.cardLight.withValues(alpha: 0.0),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            SvgPicture.asset(
+              _getCategoryIconPath(
+                transaction.category,
+                transaction.subCategory,
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _getTitle(transaction),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 12,
-                          color: colors.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          "${transaction.date.day} ${_getMonthName(transaction.date.month)} ${transaction.date.year}",
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                        if (showSubCategoryInMeta) ...[
-                          Text(
-                            "  |  ",
-                            style: TextStyle(
-                              color: colors.textSecondary.withOpacity(0.3),
-                              fontSize: 11,
-                            ),
-                          ),
-                          Flexible(
-                            child: Text(
-                              transaction.subCategory!.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              width: 24,
+              height: 24,
+              fit: BoxFit.contain,
+              colorFilter: ColorFilter.mode(categoryColor, BlendMode.srcIn),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    _getAmountText(transaction),
+                    _getTitle(transaction),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _getAmountColor(
-                        context,
-                        transaction.transactionType,
-                      ),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      color: colors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                  if (transaction.currency.toUpperCase() !=
-                      widget.baseCurrency.toUpperCase()) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      "(${CurrencyConstants.getSymbol(transaction.currency)}${transaction.amount.toStringAsFixed(transaction.amount.truncateToDouble() == transaction.amount ? 0 : 2)})",
-                      style: TextStyle(
-                        color: colors.textSecondary.withOpacity(0.65),
-                        fontSize: 10,
-                        fontWeight: FontWeight.normal,
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today,
+                        size: 12,
+                        color: colors.textSecondary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        "${transaction.date.day} ${_getMonthName(transaction.date.month)} ${transaction.date.year}",
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if (showSubCategoryInMeta) ...[
+                        Text(
+                          "  |  ",
+                          style: TextStyle(
+                            color: colors.textSecondary.withOpacity(0.3),
+                            fontSize: 11,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            transaction.subCategory!.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  _getAmountText(transaction),
+                  style: TextStyle(
+                    color: _getAmountColor(
+                      context,
+                      transaction.transactionType,
+                    ),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                if (transaction.currency.toUpperCase() !=
+                    widget.baseCurrency.toUpperCase()) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    "(${CurrencyConstants.getSymbol(transaction.currency)}${transaction.amount.toStringAsFixed(transaction.amount.truncateToDouble() == transaction.amount ? 0 : 2)})",
+                    style: TextStyle(
+                      color: colors.textSecondary.withOpacity(0.65),
+                      fontSize: 10,
+                      fontWeight: FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:table_calendar/table_calendar.dart';
+import '../constants/app_colors.dart';
 import '../models/transaction.dart';
 import '../services/transaction_service.dart';
+import '../widgets/tactile_wrapper.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -169,6 +171,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Scaffold(
       appBar: AppBar(
         title: const Text("Calendar"),
@@ -183,34 +186,156 @@ class _CalendarScreenState extends State<CalendarScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 // Left Arrow Button
-                IconButton(
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: () {
+                TactileWrapper(
+                  onTap: () {
                     setState(() {
                       focusedDay = DateTime(focusedDay.year, focusedDay.month - 1, 1);
                     });
                     loadMonthData(focusedDay);
                   },
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? colors.cardLight
+                          : colors.cardLight.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Icon(
+                      Icons.chevron_left,
+                      color: colors.textPrimary,
+                    ),
+                  ),
                 ),
 
                 // Unified Pop-up Menu Selector
                 PopupMenuButton<DateTime>(
                   initialValue: DateTime(focusedDay.year, focusedDay.month, 1),
                   tooltip: "Select Month",
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
+                  child: // Unified Pop-up Menu Selector
+                TactileWrapper(
+                  enableHaptics: true,
+                  onTap: () async {
+                    final renderBox = context.findRenderObject() as RenderBox?;
+                    final overlay =
+                        Overlay.of(context).context.findRenderObject()
+                            as RenderBox?;
+                    if (renderBox == null || overlay == null) return;
+
+                    final offset = renderBox.localToGlobal(
+                      Offset.zero,
+                      ancestor: overlay,
+                    );
+                    final position = RelativeRect.fromRect(
+                      Rect.fromLTWH(
+                        offset.dx + (renderBox.size.width / 2) - 90,
+                        offset.dy + 95,
+                        180,
+                        0,
+                      ),
+                      Offset.zero & overlay.size,
+                    );
+
+                    final int currentYear = DateTime.now().year;
+                    final List<DateTime> menuDates = [];
+                    for (int y = currentYear - 1; y <= currentYear + 1; y++) {
+                      for (int m = 1; m <= 12; m++) {
+                        menuDates.add(DateTime(y, m, 1));
+                      }
+                    }
+
+                    final selectedDate = await showMenu<DateTime>(
+                      context: context,
+                      position: position,
+                      color: colors.card,
+                      elevation: 8,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color: colors.cardLight.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      constraints: const BoxConstraints(
+                        maxHeight: 280,
+                        minWidth: 180,
+                      ),
+                      items: menuDates.map((DateTime date) {
+                        final isSelected =
+                            date.year == focusedDay.year &&
+                            date.month == focusedDay.month;
+                        return PopupMenuItem<DateTime>(
+                          value: date,
+                          height: 40,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _getMonthYearString(date),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: isSelected
+                                      ? colors.hero
+                                      : colors.textPrimary,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                ),
+                              ),
+                              if (isSelected)
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: colors.hero,
+                                ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    );
+
+                    if (selectedDate != null && mounted) {
+                      setState(() {
+                        focusedDay = selectedDate;
+                        selectedDay = selectedDate;
+                      });
+                      loadMonthData(selectedDate);
+                      loadTransactions();
+                    }
+                  },
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12.0,
+                      vertical: 6.0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? colors.cardLight
+                          : colors.cardLight.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           _getMonthYearString(focusedDay),
-                          style: const TextStyle(fontSize: 18.0, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 18.0,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const SizedBox(width: 4),
-                        const Icon(Icons.arrow_drop_down, size: 24),
+                        Icon(
+                          Icons.arrow_drop_down,
+                          size: 24,
+                          color: colors.textPrimary,
+                        ),
                       ],
                     ),
                   ),
+                ),
                   onSelected: (DateTime selectedDate) {
                     setState(() {
                       focusedDay = selectedDate;
@@ -247,14 +372,27 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ),
 
                 // Right Arrow Button
-                IconButton(
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: () {
+                TactileWrapper(
+                  onTap: () {
                     setState(() {
                       focusedDay = DateTime(focusedDay.year, focusedDay.month + 1, 1);
                     });
                     loadMonthData(focusedDay);
                   },
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? colors.cardLight
+                          : colors.cardLight.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Icon(
+                      Icons.chevron_right,
+                      color: colors.textPrimary,
+                    ),
+                  ),
                 ),
               ],
             ),

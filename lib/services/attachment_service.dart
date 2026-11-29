@@ -12,11 +12,17 @@ import '../models/attachment.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdfx/pdfx.dart';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, debugPrint, kIsWeb;
 import 'package:flutter/painting.dart' show imageCache;
 import 'dart:io' show File, Directory;
 import 'dart:io' show File, Directory, FileSystemEntity;
 import 'package:flutter/painting.dart' show PaintingBinding;
+
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import '../database/database_helper.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AttachmentChangeNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
@@ -26,8 +32,9 @@ class AttachmentService {
   final DatabaseHelper _database = DatabaseHelper.instance;
   final ImagePicker _picker = ImagePicker();
 
- static final AttachmentChangeNotifier onAttachmentsChanged = AttachmentChangeNotifier();
-  static void notifyChange() => onAttachmentsChanged.notify();  
+  static final AttachmentChangeNotifier onAttachmentsChanged =
+      AttachmentChangeNotifier();
+  static void notifyChange() => onAttachmentsChanged.notify();
 
   /// Flexible entry point to capture an attachment.
   /// Set [useDocumentScanner] to true for ML Kit edge-detection & auto-cropping (Mobile only),
@@ -87,13 +94,15 @@ class AttachmentService {
     final DateTime now = DateTime.now();
     final String timeStamp = now.millisecondsSinceEpoch.toString();
     final String fileName = '${timeStamp}_${file.name}';
+    final int fileSize = await file.length();
 
     return AttachmentModel(
       transactionId: transactionId,
       fileName: fileName,
-      localPath: file.path, // On web, this contains the blob URL or object URL
+      localPath: file.path,
       localThumbnailPath: file.path,
       fileType: 'image/jpeg',
+      fileSize: fileSize,
       isSynced: false,
       isDeleted: false,
       createdAt: now,
@@ -136,6 +145,7 @@ class AttachmentService {
     if (compressedFull == null) {
       await File(rawFilePath).copy(fullImagePath);
     }
+    final int fileSize = await File(finalFullPath).length();
 
     // 2. Generate and save low-res thumbnail (~150px, 50% quality)
     final XFile? compressedThumb =
@@ -154,6 +164,7 @@ class AttachmentService {
       localPath: finalFullPath,
       localThumbnailPath: compressedThumb?.path ?? finalFullPath,
       fileType: 'image/jpeg',
+      fileSize: fileSize,
       isSynced: false,
       isDeleted: false,
       createdAt: now,
@@ -205,9 +216,9 @@ class AttachmentService {
     );
 
     final id = await _database.insertAttachment(newAttachment);
-  await recalculateAndPersistStorageUsed(); // <-- Add this
-  notifyChange();
-  return id;
+    await recalculateAndPersistStorageUsed(); // <-- Add this
+    notifyChange();
+    return id;
   }
 
   /// Fetches all non-deleted attachments for a transaction
@@ -218,7 +229,8 @@ class AttachmentService {
   /// Soft deletes an attachment and enqueues the DELETE sync operation
   Future<int> deleteAttachment(int id) async {
     final result = await _database.deleteAttachment(id);
-    notifyChange(); // <-- Triggers silent background reload in InvoiceGalleryScreen
+    await recalculateAndPersistStorageUsed(); // <-- Recalculate after deleting
+    notifyChange();
     return result;
   }
 
@@ -260,7 +272,6 @@ class AttachmentService {
     await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
     return file.path;
   }
-
 
   /// Downloads an attachment from a remote URL to local app storage
   /// Downloads the remote attachment to the user's Downloads directory and saves local_path in SQLite
@@ -318,7 +329,8 @@ class AttachmentService {
     }
 
     // 2. Pick the best remote thumbnail source: cloud thumbnail first, fallback to cloud original
-    final remoteUrl = (attachment.cloudThumbnailUrl != null &&
+    final remoteUrl =
+        (attachment.cloudThumbnailUrl != null &&
             attachment.cloudThumbnailUrl!.isNotEmpty)
         ? attachment.cloudThumbnailUrl
         : attachment.cloudUrl;
@@ -330,7 +342,9 @@ class AttachmentService {
     try {
       debugPrint("🌐 [THUMB REQ] URL: $remoteUrl");
       final response = await http.get(Uri.parse(remoteUrl));
-      debugPrint("🌐 [THUMB REQ] Status Code: ${response.statusCode} (Bytes: ${response.bodyBytes.length})");
+      debugPrint(
+        "🌐 [THUMB REQ] Status Code: ${response.statusCode} (Bytes: ${response.bodyBytes.length})",
+      );
 
       if (response.statusCode != 200) {
         debugPrint("❌ [THUMB REQ] Failed body: ${response.body}");
@@ -343,8 +357,10 @@ class AttachmentService {
       await Directory(thumbDir).create(recursive: true);
 
       final String timeStamp = DateTime.now().millisecondsSinceEpoch.toString();
-      final String thumbPath =
-          p.join(thumbDir, 'thumb_${timeStamp}_${attachment.fileName}.jpg');
+      final String thumbPath = p.join(
+        thumbDir,
+        'thumb_${timeStamp}_${attachment.fileName}.jpg',
+      );
 
       final File localFile = File(thumbPath);
       await localFile.writeAsBytes(response.bodyBytes, flush: true);
@@ -375,7 +391,6 @@ class AttachmentService {
       return null;
     }
   }
-
 
   /// Attempts to render Page 1 of a PDF as a thumbnail.
   /// Returns the saved local image path, or null if the file is protected/unrenderable.
@@ -424,7 +439,7 @@ class AttachmentService {
   Future<void> clearAllLocalFiles() async {
     try {
       final appDir = await getApplicationDocumentsDirectory();
-      
+
       // Target the directory where your app saves attachments (adjust subfolder name if needed)
       final attachmentsDir = Directory('${appDir.path}/attachments');
       if (await attachmentsDir.exists()) {
@@ -440,74 +455,130 @@ class AttachmentService {
     }
   }
 
+  Future<double> recalculateAndPersistStorageUsed() async {
+    try {
+      final db = await DatabaseHelper.instance.database;
 
-  /// Calculates total size of all active attachments and updates the user session in SQLite
-Future<double> recalculateAndPersistStorageUsed() async {
-  try {
-    final session = await _database.getActiveUserSession();
-    final uid = session?['id'] as String?;
-    if (uid == null || uid.isEmpty) return 0.0;
-
-    // Fetch all active, non-deleted attachments
-    final db = await _database.database;
-    final records = await db.query(
-      'attachments',
-      columns: ['local_path'],
-      where: 'is_deleted = ?',
-      whereArgs: [0],
-    );
-
-    int totalBytes = 0;
-    if (!kIsWeb) {
-      for (final row in records) {
-        final path = row['local_path'] as String?;
-        if (path != null && path.isNotEmpty) {
-          final file = File(path);
-          if (file.existsSync()) {
-            totalBytes += file.lengthSync();
+      // Backfill file_size for any legacy local rows that still have file_size = 0
+      final zeroRows = await db.query(
+        'attachments',
+        columns: ['id', 'local_path'],
+        where: "is_deleted = 0 AND (file_size IS NULL OR file_size = 0) AND local_path IS NOT NULL AND local_path != ''",
+      );
+      for (final row in zeroRows) {
+        final path = row['local_path'] as String;
+        final file = File(path);
+        if (await file.exists()) {
+          final size = await file.length();
+          if (size > 0) {
+            await db.update(
+              'attachments',
+              {'file_size': size},
+              where: 'id = ?',
+              whereArgs: [row['id']],
+            );
           }
         }
       }
-    }
 
-    final double totalMB = totalBytes / (1024 * 1024);
+      // Sum file_size directly from SQLite (survives cache clearing & fresh sign-ins)
+      final result = await db.rawQuery(
+        'SELECT COALESCE(SUM(file_size), 0) AS total_bytes FROM attachments WHERE is_deleted = 0',
+      );
+      final int totalBytes = (result.first['total_bytes'] as num?)?.toInt() ?? 0;
+      final double totalMB = totalBytes / (1024 * 1024);
 
-    await _database.updateUserStorageStats(
-      uid: uid,
-      storageUsedMb: totalMB,
-    );
+      final Map<String, dynamic>? activeSession =
+          await DatabaseHelper.instance.getActiveUserSession();
+      final String? uid =
+          activeSession?['id'] as String? ??
+          FirebaseAuth.instance.currentUser?.uid;
 
-    return totalMB;
-  } catch (e) {
-    debugPrint("Failed to recalculate storage: $e");
-    return 0.0;
-  }
-}
-
-
-/// Clears in-memory image cache and generated thumbnail cache files
-Future<void> clearImageCacheOnly() async {
-  try {
-    // 1. Evict all cached images from Flutter engine memory
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
-
-    // 2. Clear cached thumbnail directory on disk (if native)
-    if (!kIsWeb) {
-      final Directory appDir = await getApplicationDocumentsDirectory();
-      final Directory thumbsDir = Directory(p.join(appDir.path, 'attachments', 'thumbs'));
-      if (await thumbsDir.exists()) {
-        await thumbsDir.delete(recursive: true);
-        await thumbsDir.create(recursive: true);
+      if (uid != null && uid.isNotEmpty) {
+        await DatabaseHelper.instance.updateUserStorageStats(
+          uid: uid,
+          storageUsedMb: totalMB,
+        );
       }
+
+      return totalMB;
+    } catch (e) {
+      debugPrint('❌ [STORAGE] Error recalculating storage from SQLite: $e');
+      return 0.0;
     }
-
-    // 3. Recalculate storage stats and notify listeners
-    await recalculateAndPersistStorageUsed();
-    notifyChange();
-  } catch (e) {
-    debugPrint("Failed to clear image cache: $e");
   }
-}
+  /// Safely wipes locally cached images, thumbnails, and temp buffers.
+  /// Does NOT touch unsynced local receipts or remote cloud files.
+  Future<void> clearImageCacheOnly() async {
+    try {
+      // 1. Evict images from Flutter engine memory (RAM)
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
 
+      if (!kIsWeb) {
+        final Directory appDir = await getApplicationDocumentsDirectory();
+        final Directory tempDir = await getTemporaryDirectory();
+
+        // 2. Wipe temporary OS cache (camera staging files, scanner buffers)
+        if (await tempDir.exists()) {
+          final List<FileSystemEntity> tempFiles = tempDir.listSync(
+            recursive: false,
+          );
+          for (final entity in tempFiles) {
+            try {
+              if (entity is File) {
+                await entity.delete();
+              }
+            } catch (_) {
+              // Ignore OS-locked temp files
+            }
+          }
+        }
+
+        // 3. Clear the thumbnail directory on disk
+        final Directory thumbsDir = Directory(
+          p.join(appDir.path, 'attachments', 'thumbs'),
+        );
+        if (await thumbsDir.exists()) {
+          await thumbsDir.delete(recursive: true);
+          await thumbsDir.create(recursive: true);
+        }
+
+        // 4. Safely clear local full previews of files ALREADY backed up to cloud
+        final db = await _database.database;
+        final syncedAttachments = await db.query(
+          'attachments',
+          columns: ['id', 'local_path'],
+          where: 'cloud_url IS NOT NULL AND cloud_url != ? AND is_synced = ?',
+          whereArgs: ['', 1],
+        );
+
+        for (final row in syncedAttachments) {
+          final path = row['local_path'] as String?;
+          if (path != null && path.isNotEmpty) {
+            final file = File(path);
+            if (file.existsSync()) {
+              try {
+                await file.delete();
+              } catch (_) {}
+            }
+          }
+        }
+
+        // 5. Reset local cached paths in SQLite so widgets re-stream cleanly
+        await db.update(
+          'attachments',
+          {'local_thumbnail_path': null, 'local_path': null},
+          where: 'cloud_url IS NOT NULL AND cloud_url != ? AND is_synced = ?',
+          whereArgs: ['', 1],
+        );
+      }
+
+      // Recalculate storage metrics and alert listening widgets
+      await recalculateAndPersistStorageUsed();
+      notifyChange();
+    } catch (e) {
+      debugPrint("Failed to clear local image cache: $e");
+    }
+  }
 }

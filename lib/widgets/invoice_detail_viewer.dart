@@ -12,7 +12,10 @@ import '../database/database_helper.dart';
 import '../screens/add_transaction_screen.dart'; // Adjust path if located elsewhere
 
 import 'package:pdfx/pdfx.dart';
-import 'package:flutter_svg/flutter_svg.dart'; // 👈 Ensure this import is added
+import 'package:flutter_svg/flutter_svg.dart';
+import '../widgets/tactile_wrapper.dart';
+
+import 'package:open_filex/open_filex.dart';
 
 class InvoiceDetailViewer extends StatefulWidget {
   final AttachmentModel attachment;
@@ -31,9 +34,6 @@ class InvoiceDetailViewer extends StatefulWidget {
 class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
   bool _isDownloading = false;
   bool _isOriginalDownloaded = false;
-  bool _isBackHovered = false; // 👈 Add this line
-  bool _isDownloadHovered = false; // 👈 Add this line
-  bool _isViewTxHovered = false; // 👈 Add this line
   File? _originalFile;
   PdfController? _pdfController;
   final AttachmentService _attachmentService = AttachmentService();
@@ -109,7 +109,9 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            "${widget.attachment.fileName} downloaded successfully",
+            savedPath != null
+                ? "Saved to $savedPath"
+                : "${widget.attachment.fileName} downloaded successfully",
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -126,6 +128,30 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
       if (mounted) {
         setState(() => _isDownloading = false);
       }
+    }
+  }
+
+  Future<void> _handleOpenFile() async {
+    String? targetPath = _originalFile?.path;
+
+    // If not downloaded yet, download first
+    if (!_isOriginalDownloaded ||
+        targetPath == null ||
+        !File(targetPath).existsSync()) {
+      await _handleDownload();
+      targetPath = _originalFile?.path;
+    }
+
+    if (targetPath == null || !File(targetPath).existsSync()) return;
+
+    final result = await OpenFilex.open(targetPath);
+    if (result.type != ResultType.done && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Could not open file: ${result.message}"),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -279,29 +305,24 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
         leading: Padding(
           padding: const EdgeInsets.only(left: 16),
           child: Center(
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _isBackHovered = true),
-              onExit: (_) => setState(() => _isBackHovered = false),
-              child: GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: _isBackHovered
-                        ? colors.cardLight
-                        : colors.cardLight.withValues(alpha: 0),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: SvgPicture.asset(
-                    'assets/icons/components/back.svg',
-                    width: 20,
-                    height: 20,
-                    colorFilter: ColorFilter.mode(
-                      colors.textPrimary,
-                      BlendMode.srcIn,
-                    ),
+            child: TactileWrapper(
+              onTap: () => Navigator.pop(context),
+              builder: (context, isActive) => AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? colors.cardLight
+                      : colors.cardLight.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: SvgPicture.asset(
+                  'assets/icons/components/back.svg',
+                  width: 20,
+                  height: 20,
+                  colorFilter: ColorFilter.mode(
+                    colors.textPrimary,
+                    BlendMode.srcIn,
                   ),
                 ),
               ),
@@ -328,29 +349,28 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
             Padding(
               padding: const EdgeInsets.only(right: 16),
               child: Center(
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  onEnter: (_) => setState(() => _isDownloadHovered = true),
-                  onExit: (_) => setState(() => _isDownloadHovered = false),
-                  child: GestureDetector(
-                    onTap: _isOriginalDownloaded ? null : _handleDownload,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: _isDownloadHovered
-                            ? colors.cardLight
-                            : colors.cardLight.withValues(alpha: 0),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: SvgPicture.asset(
-                        'assets/icons/components/download.svg',
-                        width: 20,
-                        height: 20,
-                        colorFilter: ColorFilter.mode(
-                          colors.textPrimary,
-                          BlendMode.srcIn,
-                        ),
+                child: TactileWrapper(
+                  onTap: _isOriginalDownloaded
+                      ? _handleOpenFile
+                      : _handleDownload,
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? colors.cardLight
+                          : colors.cardLight.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: SvgPicture.asset(
+                      _isOriginalDownloaded
+                          ? 'assets/icons/components/open.svg'
+                          : 'assets/icons/components/download.svg',
+                      width: 20,
+                      height: 20,
+                      colorFilter: ColorFilter.mode(
+                        colors.textPrimary,
+                        BlendMode.srcIn,
                       ),
                     ),
                   ),
@@ -367,47 +387,34 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
             if (widget.transactionId != null)
               Container(
                 width: double.infinity,
-                padding: EdgeInsets.only(
-                  top: 14, // 👈 Controls gap above the button
-                  bottom: 14, // 👈 Controls gap below the button
+                padding: const EdgeInsets.only(
+                  top: 14,
+                  bottom: 14,
                 ),
                 decoration: BoxDecoration(color: colors.card),
                 child: Center(
-                  child: SizedBox(
-                    height: 38,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      onEnter: (_) => setState(() => _isViewTxHovered = true),
-                      onExit: (_) => setState(() => _isViewTxHovered = false),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeInOut,
-                        decoration: BoxDecoration(
-                          color: _isViewTxHovered
-                              ? colors.heroLight
-                              : colors.hero,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            elevation: 0,
-                            shadowColor: Colors.transparent,
-                            backgroundColor: Colors.transparent,
-                            surfaceTintColor: Colors.transparent,
-                            overlayColor: Colors.transparent,
-                            minimumSize: Size.zero,
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          onPressed: _navigateToTransaction,
-                          icon: const Icon(
+                  child: TactileWrapper(
+                    enableHaptics: true,
+                    onTap: _navigateToTransaction,
+                    builder: (context, isActive) => AnimatedContainer(
+                      height: 38,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      duration: const Duration(milliseconds: 150),
+                      curve: Curves.easeInOut,
+                      decoration: BoxDecoration(
+                        color: isActive ? colors.heroLight : colors.hero,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
                             Icons.receipt_long_rounded,
                             size: 16,
                             color: Colors.white,
                           ),
-                          label: const Text(
+                          SizedBox(width: 8),
+                          Text(
                             "View Transaction",
                             style: TextStyle(
                               color: Colors.white,
@@ -415,7 +422,7 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
                               fontSize: 13,
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),

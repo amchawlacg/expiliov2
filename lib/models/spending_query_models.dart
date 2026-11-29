@@ -4,6 +4,8 @@ import '../models/transaction.dart';
 enum AiActionType {
   query,
   addDraft,
+  chart,
+  export,
   none,
 }
 
@@ -102,18 +104,61 @@ class SpendingQueryIntent {
   }
 }
 
+
+/// The structured chart instructions extracted by Gemini
+class ChartIntent {
+  final String chartType; // 'pie', 'bar', 'line'
+  final String groupBy;   // 'profile_type', 'category', 'time'
+  final DateTime? startDate;
+  final DateTime? endDate;
+
+  ChartIntent({
+    required this.chartType,
+    required this.groupBy,
+    this.startDate,
+    this.endDate,
+  });
+
+  factory ChartIntent.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDate(dynamic dateVal) {
+      if (dateVal == null || dateVal is! String || dateVal.trim().isEmpty) {
+        return null;
+      }
+      return DateTime.tryParse(dateVal.trim());
+    }
+
+    return ChartIntent(
+      chartType: (json['chart_type'] as String?)?.toLowerCase() ?? 'pie',
+      groupBy: (json['group_by'] as String?)?.toLowerCase() ?? 'profile_type',
+      startDate: parseDate(json['start_date']),
+      endDate: parseDate(json['end_date']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'chart_type': chartType,
+      'group_by': groupBy,
+      'start_date': startDate?.toIso8601String(),
+      'end_date': endDate?.toIso8601String(),
+    };
+  }
+}
+
 /// Unified container returned by GeminiService
 class GeminiChatResult {
   final String message;
   final AiActionType actionType;
   final SpendingQueryIntent? queryIntent;
   final TransactionModel? draftTransaction;
+  final ChartIntent? chartIntent; // 👈 Add this
 
   GeminiChatResult({
     required this.message,
     required this.actionType,
     this.queryIntent,
     this.draftTransaction,
+    this.chartIntent, // 👈 Add this
   });
 }
 
@@ -202,4 +247,35 @@ class MerchantBreakdown {
       count: (map['count'] as num?)?.toInt() ?? 0,
     );
   }
+}
+
+/// Container for serializing chart data inside message metadata
+class ChatChartData {
+  final String chartType; // 'pie', 'bar', 'line'
+  final Map<String, double> data;
+  final double totalAmount;
+  final String currencySymbol;
+
+  ChatChartData({
+    required this.chartType,
+    required this.data,
+    required this.totalAmount,
+    required this.currencySymbol,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'chart_type': chartType,
+    'data': data,
+    'total_amount': totalAmount,
+    'currency_symbol': currencySymbol,
+  };
+
+  factory ChatChartData.fromJson(Map<String, dynamic> json) => ChatChartData(
+    chartType: json['chart_type'] as String? ?? 'pie',
+    data: (json['data'] as Map<String, dynamic>).map(
+      (k, v) => MapEntry(k, (v as num).toDouble()),
+    ),
+    totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
+    currencySymbol: json['currency_symbol'] as String? ?? '\$',
+  );
 }

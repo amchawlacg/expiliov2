@@ -7,6 +7,7 @@ import '../constants/app_colors.dart';
 import '../widgets/attachment_thumbnail_view.dart';
 import '../widgets/app_alert_dialog.dart';
 import '../widgets/invoice_detail_viewer.dart'; // Adjust path if needed
+import '../widgets/tactile_wrapper.dart';
 
 class AttachmentGalleryScreen extends StatefulWidget {
   final List<AttachmentModel> attachments;
@@ -36,14 +37,7 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
 
   bool _isPicking = false;
   bool _isDownloading = false;
-  bool _isBackHovered = false;
-  bool _isDeleteHovered = false;
-  bool _isDownloadHovered = false;
-  bool _isAddMoreHovered = false;
-  bool _isLeftArrowHovered = false;
-  bool _isRightArrowHovered = false;
-  bool _isViewAttachmentHovered = false;
-
+  
   @override
   void initState() {
     super.initState();
@@ -147,7 +141,9 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
     }
 
     // 2. High-Res Image File in Cloud
-    if (!isPdf && attachment.cloudUrl != null && attachment.cloudUrl!.isNotEmpty) {
+    if (!isPdf &&
+        attachment.cloudUrl != null &&
+        attachment.cloudUrl!.isNotEmpty) {
       return Image.network(
         attachment.cloudUrl!,
         fit: BoxFit.contain,
@@ -155,7 +151,8 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
           if (progress == null) return child;
           return Center(child: CircularProgressIndicator(color: colors.hero));
         },
-        errorBuilder: (_, __, ___) => _buildThumbnailFallback(attachment, colors),
+        errorBuilder: (_, __, ___) =>
+            _buildThumbnailFallback(attachment, colors),
       );
     }
 
@@ -164,7 +161,10 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
       if (attachment.localThumbnailPath != null &&
           attachment.localThumbnailPath!.isNotEmpty &&
           File(attachment.localThumbnailPath!).existsSync()) {
-        return Image.file(File(attachment.localThumbnailPath!), fit: BoxFit.contain);
+        return Image.file(
+          File(attachment.localThumbnailPath!),
+          fit: BoxFit.contain,
+        );
       }
       if (attachment.cloudThumbnailUrl != null &&
           attachment.cloudThumbnailUrl!.isNotEmpty) {
@@ -175,7 +175,8 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
             if (progress == null) return child;
             return Center(child: CircularProgressIndicator(color: colors.hero));
           },
-          errorBuilder: (_, __, ___) => _buildPdfFallbackCard(attachment, colors),
+          errorBuilder: (_, __, ___) =>
+              _buildPdfFallbackCard(attachment, colors),
         );
       }
       return _buildPdfFallbackCard(attachment, colors);
@@ -185,11 +186,17 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
     return _buildThumbnailFallback(attachment, colors);
   }
 
-  Widget _buildThumbnailFallback(AttachmentModel attachment, AppColorScheme colors) {
+  Widget _buildThumbnailFallback(
+    AttachmentModel attachment,
+    AppColorScheme colors,
+  ) {
     if (attachment.localThumbnailPath != null &&
         attachment.localThumbnailPath!.isNotEmpty &&
         File(attachment.localThumbnailPath!).existsSync()) {
-      return Image.file(File(attachment.localThumbnailPath!), fit: BoxFit.contain);
+      return Image.file(
+        File(attachment.localThumbnailPath!),
+        fit: BoxFit.contain,
+      );
     }
     if (attachment.cloudThumbnailUrl != null &&
         attachment.cloudThumbnailUrl!.isNotEmpty) {
@@ -201,7 +208,11 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
           return Center(child: CircularProgressIndicator(color: colors.hero));
         },
         errorBuilder: (_, __, ___) => Center(
-          child: Icon(Icons.broken_image_rounded, color: colors.textHint, size: 60),
+          child: Icon(
+            Icons.broken_image_rounded,
+            color: colors.textHint,
+            size: 60,
+          ),
         ),
       );
     }
@@ -210,7 +221,10 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
     );
   }
 
-  Widget _buildPdfFallbackCard(AttachmentModel attachment, AppColorScheme colors) {
+  Widget _buildPdfFallbackCard(
+    AttachmentModel attachment,
+    AppColorScheme colors,
+  ) {
     return Center(
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 32),
@@ -251,7 +265,8 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final hasMultiple = widget.attachments.length > 1;
-    final currentAttachment = widget.attachments.isNotEmpty &&
+    final currentAttachment =
+        widget.attachments.isNotEmpty &&
             _currentIndex < widget.attachments.length
         ? widget.attachments[_currentIndex]
         : null;
@@ -280,32 +295,26 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       // Back Button
-                      MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) => setState(() => _isBackHovered = true),
-                        onExit: (_) => setState(() => _isBackHovered = false),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => Navigator.pop(context),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: 36,
-                            height: 36,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: _isBackHovered
-                                  ? colors.cardLight
-                                  : colors.cardLight.withValues(alpha: 0),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: SvgPicture.asset(
-                              'assets/icons/components/back.svg',
-                              width: 20,
-                              height: 20,
-                              colorFilter: ColorFilter.mode(
-                                colors.textPrimary,
-                                BlendMode.srcIn,
-                              ),
+                      TactileWrapper(
+                        onTap: () => Navigator.pop(context),
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: 36,
+                          height: 36,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? colors.cardLight
+                                : colors.cardLight.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/icons/components/back.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colors.textPrimary,
+                              BlendMode.srcIn,
                             ),
                           ),
                         ),
@@ -330,101 +339,91 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                           children: [
                             if (!isDownloaded &&
                                 widget.onDownloadOriginal != null) ...[
-                              MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) => setState(
-                                    () => _isDownloadHovered = true),
-                                onExit: (_) => setState(
-                                    () => _isDownloadHovered = false),
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _handleDownload,
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    width: 36,
-                                    height: 36,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: _isDownloadHovered
-                                          ? colors.heroLight
-                                          : colors.heroLight
-                                              .withValues(alpha: 0),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: _isDownloading
-                                        ? SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+                              TactileWrapper(
+                                onTap: _handleDownload,
+                                builder: (context, isActive) =>
+                                    AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 150,
+                                      ),
+                                      width: 36,
+                                      height: 36,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: isActive
+                                            ? colors.heroLight
+                                            : colors.heroLight.withValues(
+                                                alpha: 0,
+                                              ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: _isDownloading
+                                          ? SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: colors.hero,
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.download_rounded,
                                               color: colors.hero,
+                                              size: 20,
                                             ),
-                                          )
-                                        : Icon(
-                                            Icons.download_rounded,
-                                            color: colors.hero,
-                                            size: 20,
-                                          ),
-                                  ),
-                                ),
+                                    ),
                               ),
                               const SizedBox(width: 4),
                             ],
-                            MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              onEnter: (_) =>
-                                  setState(() => _isDeleteHovered = true),
-                              onExit: (_) =>
-                                  setState(() => _isDeleteHovered = false),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () async {
-                                  final shouldDelete =
-                                      await AppAlertDialog.show(
-                                    context,
-                                    title: "Delete Attachment?",
-                                    message:
-                                        "Are you sure you want to delete this file?",
-                                    confirmText: "Delete",
-                                    cancelText: "Cancel",
-                                    isDestructive: true,
-                                  );
+                            TactileWrapper(
+                              enableHaptics: true,
+                              onTap: () async {
+                                final shouldDelete = await AppAlertDialog.show(
+                                  context,
+                                  title: "Delete Attachment?",
+                                  message:
+                                      "Are you sure you want to delete this file?",
+                                  confirmText: "Delete",
+                                  cancelText: "Cancel",
+                                  isDestructive: true,
+                                );
 
-                                  if (shouldDelete != true || !mounted) return;
+                                if (shouldDelete != true || !mounted) return;
 
-                                  final deleteIdx = _currentIndex;
-                                  widget.onDelete(deleteIdx);
-                                  if (widget.attachments.length <= 1) {
-                                    Navigator.pop(context);
-                                  } else {
-                                    setState(() {
-                                      if (_currentIndex >=
-                                          widget.attachments.length - 1) {
-                                        _currentIndex =
-                                            widget.attachments.length - 2;
-                                      }
-                                    });
-                                  }
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  width: 36,
-                                  height: 36,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: _isDeleteHovered
-                                        ? colors.redLight
-                                        : colors.redLight.withValues(alpha: 0),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: SvgPicture.asset(
-                                    'assets/icons/components/trash.svg',
-                                    width: 20,
-                                    height: 20,
-                                    colorFilter: ColorFilter.mode(
-                                      colors.red,
-                                      BlendMode.srcIn,
-                                    ),
+                                final deleteIdx = _currentIndex;
+                                widget.onDelete(deleteIdx);
+                                if (widget.attachments.length <= 1) {
+                                  Navigator.pop(context);
+                                } else {
+                                  setState(() {
+                                    if (_currentIndex >=
+                                        widget.attachments.length - 1) {
+                                      _currentIndex =
+                                          widget.attachments.length - 2;
+                                    }
+                                  });
+                                }
+                              },
+                              builder: (context, isActive) => AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                width: 36,
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? colors.redLight
+                                      : colors.redLight.withValues(alpha: 0),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: SvgPicture.asset(
+                                  'assets/icons/components/trash.svg',
+                                  width: 20,
+                                  height: 20,
+                                  colorFilter: ColorFilter.mode(
+                                    colors.red,
+                                    BlendMode.srcIn,
                                   ),
                                 ),
                               ),
@@ -473,8 +472,8 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                                               MaterialPageRoute(
                                                 builder: (_) =>
                                                     InvoiceDetailViewer(
-                                                  attachment: item,
-                                                ),
+                                                      attachment: item,
+                                                    ),
                                               ),
                                             );
                                           }
@@ -493,39 +492,31 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                                 top: 0,
                                 bottom: 0,
                                 child: Center(
-                                  child: MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    onEnter: (_) => setState(
-                                      () => _isLeftArrowHovered = true,
-                                    ),
-                                    onExit: (_) => setState(
-                                      () => _isLeftArrowHovered = false,
-                                    ),
-                                    child: GestureDetector(
-                                      onTap: _goToPrevious,
-                                      child: TweenAnimationBuilder<Color?>(
-                                        duration: const Duration(
-                                          milliseconds: 200,
+                                  child: TactileWrapper(
+                                    onTap: _goToPrevious,
+                                    builder: (context, isActive) =>
+                                        TweenAnimationBuilder<Color?>(
+                                          duration: const Duration(
+                                            milliseconds: 150,
+                                          ),
+                                          curve: Curves.easeInOut,
+                                          tween: ColorTween(
+                                            end: isActive
+                                                ? colors.hover
+                                                : colors.idle,
+                                          ),
+                                          builder: (context, color, child) {
+                                            return SvgPicture.asset(
+                                              'assets/icons/components/arrow_left.svg',
+                                              width: 36,
+                                              height: 36,
+                                              colorFilter: ColorFilter.mode(
+                                                color ?? colors.idle,
+                                                BlendMode.srcIn,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                        curve: Curves.easeInOut,
-                                        tween: ColorTween(
-                                          end: _isLeftArrowHovered
-                                              ? colors.hover
-                                              : colors.idle,
-                                        ),
-                                        builder: (context, color, child) {
-                                          return SvgPicture.asset(
-                                            'assets/icons/components/arrow_left.svg',
-                                            width: 36,
-                                            height: 36,
-                                            colorFilter: ColorFilter.mode(
-                                              color ?? colors.idle,
-                                              BlendMode.srcIn,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
                                   ),
                                 ),
                               ),
@@ -537,39 +528,31 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                                 top: 0,
                                 bottom: 0,
                                 child: Center(
-                                  child: MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    onEnter: (_) => setState(
-                                      () => _isRightArrowHovered = true,
-                                    ),
-                                    onExit: (_) => setState(
-                                      () => _isRightArrowHovered = false,
-                                    ),
-                                    child: GestureDetector(
-                                      onTap: _goToNext,
-                                      child: TweenAnimationBuilder<Color?>(
-                                        duration: const Duration(
-                                          milliseconds: 200,
+                                  child: TactileWrapper(
+                                    onTap: _goToNext,
+                                    builder: (context, isActive) =>
+                                        TweenAnimationBuilder<Color?>(
+                                          duration: const Duration(
+                                            milliseconds: 150,
+                                          ),
+                                          curve: Curves.easeInOut,
+                                          tween: ColorTween(
+                                            end: isActive
+                                                ? colors.hover
+                                                : colors.idle,
+                                          ),
+                                          builder: (context, color, child) {
+                                            return SvgPicture.asset(
+                                              'assets/icons/components/arrow_right.svg',
+                                              width: 36,
+                                              height: 36,
+                                              colorFilter: ColorFilter.mode(
+                                                color ?? colors.idle,
+                                                BlendMode.srcIn,
+                                              ),
+                                            );
+                                          },
                                         ),
-                                        curve: Curves.easeInOut,
-                                        tween: ColorTween(
-                                          end: _isRightArrowHovered
-                                              ? colors.hover
-                                              : colors.idle,
-                                        ),
-                                        builder: (context, color, child) {
-                                          return SvgPicture.asset(
-                                            'assets/icons/components/arrow_right.svg',
-                                            width: 36,
-                                            height: 36,
-                                            colorFilter: ColorFilter.mode(
-                                              color ?? colors.idle,
-                                              BlendMode.srcIn,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
                                   ),
                                 ),
                               ),
@@ -593,53 +576,41 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                       itemBuilder: (context, index) {
                         // Empty (+) Card as the last item in the thumbnail row
                         if (index == widget.attachments.length) {
-                          return MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) =>
-                                setState(() => _isAddMoreHovered = true),
-                            onExit: (_) =>
-                                setState(() => _isAddMoreHovered = false),
-                            child: GestureDetector(
-                              onTap: _isPicking ? null : _handleAddMore,
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: _isAddMoreHovered
-                                      ? colors.cardLight
-                                      : colors.card,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    /*color: _isAddMoreHovered aman
-                                        ? colors.purple
-                                        : colors.cardLight.withValues(
-                                            alpha: 0.8,
-                                          ),*/
-                                    color: _isAddMoreHovered
-                                        ? colors.hero
-                                        : colors.heroShadow,
-                                    width: 1.2,
-                                  ),
+                          return TactileWrapper(
+                            onTap: _isPicking ? null : _handleAddMore,
+                            builder: (context, isActive) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? colors.cardLight
+                                    : colors.card,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: isActive
+                                      ? colors.hero
+                                      : colors.heroShadow,
+                                  width: 1.2,
                                 ),
-                                child: Center(
-                                  child: _isPicking
-                                      ? SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: colors.hero,
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.add_rounded,
-                                          color: _isAddMoreHovered
-                                              ? colors.hero
-                                              : colors.textSecondary,
-                                          size: 24,
+                              ),
+                              child: Center(
+                                child: _isPicking
+                                    ? SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: colors.hero,
                                         ),
-                                ),
+                                      )
+                                    : Icon(
+                                        Icons.add_rounded,
+                                        color: isActive
+                                            ? colors.hero
+                                            : colors.textSecondary,
+                                        size: 24,
+                                      ),
                               ),
                             ),
                           );
@@ -649,54 +620,47 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                         final item = widget.attachments[index];
                         final isSelected = index == _currentIndex;
 
-                        return MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            onTap: () => _scrollToIndex(index),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  /*color: isSelected aman
-                                      ? colors.purple
-                                      : colors.cardLight.withValues(
-                                          alpha: 0.7,
-                                        ),*/
-                                  color: isSelected
-                                      ? colors.hero
-                                      : colors.cardLight,
-                                  width: isSelected ? 2.2 : 1.0,
-                                ),
+                        return TactileWrapper(
+                          enableHaptics: true,
+                          onTap: () => _scrollToIndex(index),
+                          builder: (context, isActive) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: (isSelected || isActive)
+                                    ? colors.hero
+                                    : colors.cardLight,
+                                width: isSelected ? 2.2 : 1.0,
                               ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Stack(
-                                  children: [
-                                    AttachmentThumbnailView(
-                                      attachment: item,
-                                      size: 52,
-                                      borderRadius: 8,
-                                    ),
-                                    if (isSelected)
-                                      Positioned(
-                                        top: 3,
-                                        right: 3,
-                                        child: Container(
-                                          padding: const EdgeInsets.all(2),
-                                          decoration: BoxDecoration(
-                                            color: colors.hero,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.check,
-                                            color: Colors.white,
-                                            size: 11,
-                                          ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Stack(
+                                children: [
+                                  AttachmentThumbnailView(
+                                    attachment: item,
+                                    size: 52,
+                                    borderRadius: 8,
+                                  ),
+                                  if (isSelected)
+                                    Positioned(
+                                      top: 3,
+                                      right: 3,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          color: colors.hero,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.check,
+                                          color: Colors.white,
+                                          size: 11,
                                         ),
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                ],
                               ),
                             ),
                           ),
@@ -712,5 +676,4 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
       ),
     );
   }
-
 }

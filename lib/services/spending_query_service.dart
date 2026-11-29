@@ -26,7 +26,7 @@ class SpendingQueryService {
     List<String> keywords = const [],
     DateTime? startDate,
     DateTime? endDate,
-    String? transactionType = 'expense',
+    String? transactionType, // 👈 Change this so null means ALL types
     String? profileType,
     String? paymentMethod,
     double? minAmount,
@@ -57,11 +57,11 @@ class SpendingQueryService {
     // Date Range Filters
     if (startDate != null) {
       whereClauses.add('date >= ?');
-      whereArgs.add(startDate.toIso8601String());
+      whereArgs.add(startDate.toIso8601String().split('T').first);
     }
     if (endDate != null) {
       whereClauses.add('date <= ?');
-      whereArgs.add(_normalizeEndDate(endDate).toIso8601String());
+      whereArgs.add("${endDate.toIso8601String().split('T').first} 23:59:59");
     }
 
     // Base Amount Boundary Filters
@@ -78,16 +78,20 @@ class SpendingQueryService {
     if (keywords.isNotEmpty) {
       final keywordClauses = <String>[];
       for (final rawKw in keywords) {
-        final kw = '%${rawKw.trim().toLowerCase()}%';
+        final trimmed = rawKw.trim().toLowerCase();
+        final kw = '%$trimmed%';
         keywordClauses.add('''
           (
+            LOWER(COALESCE(CAST(id AS TEXT), '')) = ? OR
+            LOWER(COALESCE(CAST(id AS TEXT), '')) LIKE ? OR
             LOWER(COALESCE(category, '')) LIKE ? OR
             LOWER(COALESCE(subcategory, '')) LIKE ? OR
             LOWER(COALESCE(merchant, '')) LIKE ? OR
             LOWER(COALESCE(note, '')) LIKE ?
           )
         ''');
-        whereArgs.addAll([kw, kw, kw, kw]);
+        // Match exact ID first, then substring ID, then the other text fields
+        whereArgs.addAll([trimmed, kw, kw, kw, kw, kw]);
       }
       whereClauses.add('(${keywordClauses.join(' OR ')})');
     }
@@ -116,7 +120,11 @@ class SpendingQueryService {
       ''', whereArgs);
 
       for (var row in rows) {
-        final transId = row['id'] as int?;
+        final rawId = row['id'];
+        final int? transId = rawId is int
+            ? rawId
+            : (rawId is String ? int.tryParse(rawId) : null);
+
         List<AttachmentModel> attachments = [];
         if (transId != null) {
           final attachRows = await db.query(
@@ -124,9 +132,12 @@ class SpendingQueryService {
             where: 'transaction_id = ? AND is_deleted = 0',
             whereArgs: [transId],
           );
-          attachments = attachRows.map((e) => AttachmentModel.fromMap(e)).toList();
+          attachments =
+              attachRows.map((e) => AttachmentModel.fromMap(e)).toList();
         }
-        transactions.add(TransactionModel.fromMap(row, attachments: attachments));
+        transactions.add(
+          TransactionModel.fromMap(row, attachments: attachments),
+        );
       }
     }
 
@@ -305,4 +316,63 @@ class SpendingQueryService {
         return null;
     }
   }
+
+  Future<Map<String, double>> executeChartIntent(ChartIntent intent) async {
+  String whereClause = "WHERE transaction_type = 'expense'";
+  final List<dynamic> whereArgs = [];
+
+  if (intent.startDate != null) {
+    whereClause += " AND date >= ?";
+    whereArgs.add(intent.startDate!.toIso8601String().split('T').first);
+  }
+  if (intent.endDate != null) {
+    whereClause += " AND date <= ?";
+    // Append end-of-day time boundary or date string
+    whereArgs.add("${intent.endDate!.toIso8601String().split('T').first} 23:59:59");
+  }
+
+  String selectLabel;
+  String groupByColumn;
+  String orderBy = "total DESC";
+
+  switch (intent.groupBy) {
+    case 'profile_type':
+      selectLabel = "COALESCE(profile_type, 'Personal') AS label";
+      groupByColumn = "profile_type";
+      break;
+
+    case 'time':
+      selectLabel = "strftime('%m-%d', date) AS label";
+      groupByColumn = "strftime('%m-%d', date)";
+      orderBy = "label ASC";
+      break;
+
+    case 'category':
+    default:
+      selectLabel = "COALESCE(category, 'Other') AS label";
+      groupByColumn = "category";
+      break;
+  }
+
+  final query = '''
+    SELECT $selectLabel, SUM(base_amount) AS total
+    FROM transactions
+    $whereClause
+    GROUP BY $groupByColumn
+    ORDER BY $orderBy
+  ''';
+
+  final List<Map<String, dynamic>> rows = await db.rawQuery(query, whereArgs);
+
+  final Map<String, double> chartData = {};
+  for (final row in rows) {
+    final label = row['label'] as String? ?? 'Other';
+    final total = (row['total'] as num?)?.toDouble() ?? 0.0;
+    if (total > 0) {
+      chartData[label] = total;
+    }
+  }
+
+  return chartData;
+}
 }

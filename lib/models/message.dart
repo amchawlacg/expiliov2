@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'spending_query_models.dart';
 
 class MessageModel {
   final int? id;
   final String role;
   final String message;
   final DateTime createdAt;
-  final List<int> transactionIds;
+  final List<dynamic> transactionIds;
   final String status; // 'sent', 'failed'
+  final ChatChartData? chartData;
+  final String? exportFilePath;
 
   MessageModel({
     this.id,
@@ -15,6 +18,8 @@ class MessageModel {
     required this.createdAt,
     this.transactionIds = const [],
     this.status = 'sent',
+    this.chartData,
+    this.exportFilePath,
   });
 
   MessageModel copyWith({
@@ -22,8 +27,10 @@ class MessageModel {
     String? role,
     String? message,
     DateTime? createdAt,
-    List<int>? transactionIds,
+    List<dynamic>? transactionIds,
     String? status,
+    ChatChartData? chartData,
+    String? exportFilePath,
   }) {
     return MessageModel(
       id: id ?? this.id,
@@ -32,6 +39,8 @@ class MessageModel {
       createdAt: createdAt ?? this.createdAt,
       transactionIds: transactionIds ?? this.transactionIds,
       status: status ?? this.status,
+      chartData: chartData ?? this.chartData,
+      exportFilePath: exportFilePath ?? this.exportFilePath,
     );
   }
 
@@ -44,26 +53,39 @@ class MessageModel {
       'metadata': jsonEncode({
         'transaction_ids': transactionIds,
         'status': status,
+        if (chartData != null) 'chart_data': chartData!.toJson(),
+        if (exportFilePath != null) 'export_file_path': exportFilePath,
       }),
     };
   }
 
   factory MessageModel.fromMap(Map<String, dynamic> map) {
-    List<int> parsedTransactionIds = [];
+    List<dynamic> parsedTransactionIds = [];
     String parsedStatus = 'sent';
+    ChatChartData? parsedChartData;
+    String? parsedExportFilePath;
 
     final rawMetadata = map['metadata'];
-    if (rawMetadata != null && rawMetadata is String && rawMetadata.trim().isNotEmpty) {
+    if (rawMetadata != null &&
+        rawMetadata is String &&
+        rawMetadata.trim().isNotEmpty) {
       try {
         final decoded = jsonDecode(rawMetadata);
         if (decoded is Map<String, dynamic>) {
           if (decoded['transaction_ids'] is List) {
-            parsedTransactionIds = (decoded['transaction_ids'] as List)
-                .map((id) => (id as num).toInt())
-                .toList();
+            parsedTransactionIds =
+                List<dynamic>.from(decoded['transaction_ids'] as List);
           }
           if (decoded['status'] is String) {
             parsedStatus = decoded['status'] as String;
+          }
+          if (decoded['chart_data'] is Map<String, dynamic>) {
+            parsedChartData = ChatChartData.fromJson(
+              decoded['chart_data'] as Map<String, dynamic>,
+            );
+          }
+          if (decoded['export_file_path'] is String) {
+            parsedExportFilePath = decoded['export_file_path'] as String;
           }
         }
       } catch (_) {
@@ -71,13 +93,21 @@ class MessageModel {
       }
     }
 
+    // Safe id parsing (handles int or string from SQLite)
+    final rawId = map['id'];
+    final int? parsedId = rawId is int
+        ? rawId
+        : (rawId is String ? int.tryParse(rawId) : null);
+
     return MessageModel(
-      id: map['id'] as int?,
+      id: parsedId,
       role: map['role'] as String,
       message: map['message'] as String,
       createdAt: DateTime.parse(map['created_at'] as String),
       transactionIds: parsedTransactionIds,
       status: parsedStatus,
+      chartData: parsedChartData,
+      exportFilePath: parsedExportFilePath,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/attachment.dart';
 import '../constants/app_colors.dart';
 import '../services/attachment_service.dart';
+import 'tactile_wrapper.dart';
 
 class AttachmentThumbnailView extends StatefulWidget {
   final AttachmentModel attachment;
@@ -119,15 +120,24 @@ class _AttachmentThumbnailViewState extends State<AttachmentThumbnailView> {
       content = _buildPdfOrPlaceholder(colors);
     }
 
-    return GestureDetector(
+    final thumbnail = ClipRRect(
+      borderRadius: BorderRadius.circular(widget.borderRadius),
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: content,
+      ),
+    );
+
+    if (widget.onTap == null) return thumbnail;
+
+    return TactileWrapper(
+      enableHaptics: true,
       onTap: widget.onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        child: SizedBox(
-          width: widget.size,
-          height: widget.size,
-          child: content,
-        ),
+      builder: (context, isActive) => AnimatedOpacity(
+        duration: const Duration(milliseconds: 150),
+        opacity: isActive ? 0.78 : 1.0,
+        child: thumbnail,
       ),
     );
   }

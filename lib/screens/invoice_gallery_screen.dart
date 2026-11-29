@@ -13,6 +13,10 @@ import '../widgets/attachment_thumbnail_view.dart';
 import 'attachment_gallery_screen.dart';
 import '../widgets/invoice_detail_viewer.dart';
 
+import '../database/database_helper.dart';
+import '../services/sync_service.dart';
+import '../widgets/tactile_wrapper.dart';
+
 enum InvoiceGroupBy {
   date('Date'),
   category('Category'),
@@ -52,9 +56,6 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
   final AttachmentService _attachmentService = AttachmentService();
 
   bool _isLoading = true;
-  bool _isBackHovered = false; // 👈 Add this line
-  bool _isGroupDropdownHovered = false;
-  bool _isFilterHovered = false;
 
   // Grouping state
   InvoiceGroupBy selectedGroupBy = InvoiceGroupBy.date;
@@ -75,6 +76,9 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
 
   List<InvoiceItemRecord> _allInvoices = [];
 
+  double _storageUsedMB = 0.0;
+  double _storageLimitMB = 100.0;
+
   static const List<String> _monthNames = [
     'January',
     'February',
@@ -94,10 +98,11 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
   void initState() {
     super.initState();
     _loadInvoices();
-    // Silently re-queries SQLite whenever a new attachment is added/deleted
+    _loadStorageStats();
     AttachmentService.onAttachmentsChanged.addListener(
       _refreshInvoicesSilently,
     );
+    SyncService.onDataChanged.addListener(_loadStorageStats);
   }
 
   @override
@@ -105,7 +110,19 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
     AttachmentService.onAttachmentsChanged.removeListener(
       _refreshInvoicesSilently,
     );
+    SyncService.onDataChanged.removeListener(_loadStorageStats);
     super.dispose();
+  }
+
+  Future<void> _loadStorageStats() async {
+    final session = await DatabaseHelper.instance.getActiveUserSession();
+    if (!mounted || session == null) return;
+    setState(() {
+      _storageUsedMB =
+          (session['storage_used_mb'] as num?)?.toDouble() ?? 0.0;
+      _storageLimitMB =
+          (session['storage_limit_mb'] as num?)?.toDouble() ?? 100.0;
+    });
   }
 
   Future<void> _loadInvoices() async {
@@ -314,9 +331,6 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
       elevation: 0,
       isScrollControlled: true,
       builder: (ctx) {
-        bool isResetHovered = false;
-        bool isApplyHovered = false;
-
         return StatefulBuilder(
           builder: (context, setModalState) {
             final isAllCategories = tempCategories.contains("All");
@@ -654,8 +668,10 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                                               style: TextStyle(
                                                                 color:
                                                                     isSelected
-                                                                    ? colors.textPrimary
-                                                                    : colors.textPrimary,
+                                                                    ? colors
+                                                                          .textPrimary
+                                                                    : colors
+                                                                          .textPrimary,
                                                                 fontSize: 14,
                                                                 fontWeight:
                                                                     isSelected
@@ -668,7 +684,8 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                                             if (isSelected)
                                                               Icon(
                                                                 Icons.check,
-                                                                color: colors.textPrimary,                                                                    
+                                                                color: colors
+                                                                    .textPrimary,
                                                                 size: 18,
                                                               ),
                                                           ],
@@ -849,8 +866,10 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                                                 style: TextStyle(
                                                                   color:
                                                                       isSelected
-                                                                      ? colors.textPrimary
-                                                                      : colors.textPrimary,
+                                                                      ? colors
+                                                                            .textPrimary
+                                                                      : colors
+                                                                            .textPrimary,
                                                                   fontSize: 14,
                                                                   fontWeight:
                                                                       isSelected
@@ -864,7 +883,8 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                                             if (isSelected)
                                                               Icon(
                                                                 Icons.check,
-                                                                color: colors.textPrimary,
+                                                                color: colors
+                                                                    .textPrimary,
                                                                 size: 18,
                                                               ),
                                                           ],
@@ -924,52 +944,34 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                           children: [
                             // Reset Button
                             Expanded(
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) =>
-                                    setModalState(() => isResetHovered = true),
-                                onExit: (_) =>
-                                    setModalState(() => isResetHovered = false),
-                                child: AnimatedContainer(
-                                  height: 38,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  decoration: BoxDecoration(
-                                    color: isResetHovered
-                                        ? colors.secondaryLight
-                                        : colors.secondary,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: colors.cardLight.withValues(
-                                        alpha: isResetHovered ? 1.0 : 0.8,
-                                      ),
-                                      width: 1.0,
-                                    ),
-                                  ),
-                                  child: OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      elevation: 0,
-                                      backgroundColor: Colors.transparent,
-                                      shadowColor: Colors.transparent,
-                                      surfaceTintColor: Colors.transparent,
-                                      overlayColor: Colors.transparent,
-                                      minimumSize: Size.zero,
-                                      side: BorderSide.none,
-                                      padding: EdgeInsets.zero,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          999,
+                              child: SizedBox(
+                                height: 38,
+                                child: TactileWrapper(
+                                  onTap: () {
+                                    setModalState(() {
+                                      tempProfile = "All";
+                                      tempGranularity = "Month";
+                                      tempCategories = ["All"];
+                                      tempPayments = ["All"];
+                                    });
+                                  },
+                                  builder: (context, isActive) =>
+                                      AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    curve: Curves.easeInOut,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isActive
+                                          ? colors.secondaryLight
+                                          : colors.secondary,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: colors.cardLight.withValues(
+                                          alpha: isActive ? 1.0 : 0.8,
                                         ),
+                                        width: 1.0,
                                       ),
                                     ),
-                                    onPressed: () {
-                                      setModalState(() {
-                                        tempProfile = "All";
-                                        tempGranularity = "Month";
-                                        tempCategories = ["All"];
-                                        tempPayments = ["All"];
-                                      });
-                                    },
                                     child: Text(
                                       "Reset",
                                       style: TextStyle(
@@ -986,47 +988,30 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
 
                             // Apply Button
                             Expanded(
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) =>
-                                    setModalState(() => isApplyHovered = true),
-                                onExit: (_) =>
-                                    setModalState(() => isApplyHovered = false),
-                                child: AnimatedContainer(
-                                  height: 38,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  decoration: BoxDecoration(
-                                    color: isApplyHovered
-                                        ? colors.heroLight
-                                        : colors.hero,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      elevation: 0,
-                                      backgroundColor: Colors.transparent,
-                                      shadowColor: Colors.transparent,
-                                      surfaceTintColor: Colors.transparent,
-                                      overlayColor: Colors.transparent,
-                                      minimumSize: Size.zero,
-                                      padding: EdgeInsets.zero,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
+                              child: SizedBox(
+                                height: 38,
+                                child: TactileWrapper(
+                                  onTap: () {
+                                    setState(() {
+                                      selectedProfileFilter = tempProfile;
+                                      dateGranularity = tempGranularity;
+                                      selectedCategories = tempCategories;
+                                      selectedPaymentFilters = tempPayments;
+                                      _resetHierarchy();
+                                    });
+                                    Navigator.pop(ctx);
+                                  },
+                                  builder: (context, isActive) =>
+                                      AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    curve: Curves.easeInOut,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isActive
+                                          ? colors.heroLight
+                                          : colors.hero,
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
-                                    onPressed: () {
-                                      setState(() {
-                                        selectedProfileFilter = tempProfile;
-                                        dateGranularity = tempGranularity;
-                                        selectedCategories = tempCategories;
-                                        selectedPaymentFilters = tempPayments;
-                                        _resetHierarchy();
-                                      });
-                                      Navigator.pop(ctx);
-                                    },
                                     child: const Text(
                                       "Apply",
                                       style: TextStyle(
@@ -1590,168 +1575,142 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
             children: [
               const SizedBox(height: 14),
 
-              // Header Row: Back (if inside folder) + Centered Dropdown + Right-aligned Filter
+              // Header Row: Left Settings Button + Centered Dropdown + Right-aligned Filter
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    if (_canNavigateBackInHierarchy)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          onEnter: (_) => setState(() => _isBackHovered = true),
-                          onExit: (_) => setState(() => _isBackHovered = false),
-                          child: GestureDetector(
-                            onTap: _navigateBackHierarchy,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: _isBackHovered
-                                    ? colors.cardLight
-                                    : colors.cardLight.withValues(alpha: 0),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: SvgPicture.asset(
-                                'assets/icons/components/back.svg',
-                                width: 20,
-                                height: 20,
-                                colorFilter: ColorFilter.mode(
-                                  colors.textPrimary,
-                                  BlendMode.srcIn,
-                                ),
-                              ),
+                    // Left Group: Back Button (respects drill-down navigation & pops screen)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TactileWrapper(
+                        onTap: () {
+                          if (_canNavigateBackInHierarchy) {
+                            _navigateBackHierarchy();
+                          } else {
+                            Navigator.pop(context);
+                          }
+                        },
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? colors.cardLight
+                                : colors.cardLight.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/icons/components/back.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colors.textPrimary,
+                              BlendMode.srcIn,
                             ),
                           ),
                         ),
                       ),
+                    ),
 
                     // Centered Grouping Dropdown Button
                     Builder(
                       builder: (buttonContext) {
-                        return MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          onEnter: (_) =>
-                              setState(() => _isGroupDropdownHovered = true),
-                          onExit: (_) =>
-                              setState(() => _isGroupDropdownHovered = false),
-                          child: AnimatedContainer(
+                        return TactileWrapper(
+                          enableHaptics: true,
+                          onTap: () async {
+                            final renderBox =
+                                buttonContext.findRenderObject() as RenderBox;
+                            final overlay =
+                                Navigator.of(
+                                      context,
+                                    ).overlay!.context.findRenderObject()
+                                    as RenderBox;
+
+                            final target = Rect.fromPoints(
+                              renderBox.localToGlobal(
+                                Offset.zero,
+                                ancestor: overlay,
+                              ),
+                              renderBox.localToGlobal(
+                                renderBox.size.bottomRight(Offset.zero),
+                                ancestor: overlay,
+                              ),
+                            );
+
+                            final chosen = await showMenu<InvoiceGroupBy>(
+                              context: context,
+                              color: colors.card,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              position: RelativeRect.fromRect(
+                                target,
+                                Offset.zero & overlay.size,
+                              ),
+                              items: InvoiceGroupBy.values.map((group) {
+                                final isSelected = group == selectedGroupBy;
+                                return PopupMenuItem<InvoiceGroupBy>(
+                                  value: group,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        group.label,
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      if (isSelected)
+                                        Icon(
+                                          Icons.check,
+                                          color: colors.textPrimary,
+                                          size: 18,
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            );
+
+                            if (chosen != null && chosen != selectedGroupBy) {
+                              setState(() {
+                                selectedGroupBy = chosen;
+                                _resetHierarchy();
+                              });
+                            }
+                          },
+                          builder: (context, isActive) => AnimatedContainer(
                             height: 38,
-                            duration: const Duration(milliseconds: 200),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            duration: const Duration(milliseconds: 150),
                             curve: Curves.easeInOut,
                             decoration: BoxDecoration(
-                              color: _isGroupDropdownHovered
-                                  ? colors.heroLight
-                                  : colors.hero,
+                              color: isActive ? colors.heroLight : colors.hero,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                elevation: 0,
-                                shadowColor: Colors.transparent,
-                                backgroundColor: Colors.transparent,
-                                surfaceTintColor: Colors.transparent,
-                                minimumSize: Size.zero,
-                                overlayColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                              ),
-                              onPressed: () async {
-                                final renderBox =
-                                    buttonContext.findRenderObject()
-                                        as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
-
-                                final target = Rect.fromPoints(
-                                  renderBox.localToGlobal(
-                                    Offset.zero,
-                                    ancestor: overlay,
-                                  ),
-                                  renderBox.localToGlobal(
-                                    renderBox.size.bottomRight(Offset.zero),
-                                    ancestor: overlay,
-                                  ),
-                                );
-
-                                final chosen = await showMenu<InvoiceGroupBy>(
-                                  context: context,
-                                  color: colors.card,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  position: RelativeRect.fromRect(
-                                    target,
-                                    Offset.zero & overlay.size,
-                                  ),
-                                  items: InvoiceGroupBy.values.map((group) {
-                                    final isSelected = group == selectedGroupBy;
-                                    return PopupMenuItem<InvoiceGroupBy>(
-                                      value: group,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(
-                                            group.label,
-                                            style: TextStyle(
-                                              color: isSelected
-                                                  ? colors.textPrimary
-                                                  : colors.textPrimary,
-                                              fontWeight: isSelected
-                                                  ? FontWeight.w500
-                                                  : FontWeight.w500,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          if (isSelected)
-                                            Icon(
-                                              Icons.check,
-                                              color: colors.textPrimary,
-                                              size: 18,
-                                            ),
-                                        ],
-                                      ),
-                                    );
-                                  }).toList(),
-                                );
-
-                                if (chosen != null &&
-                                    chosen != selectedGroupBy) {
-                                  setState(() {
-                                    selectedGroupBy = chosen;
-                                    _resetHierarchy();
-                                  });
-                                }
-                              },
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    selectedGroupBy.label,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                    Icons.keyboard_arrow_down,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  selectedGroupBy.label,
+                                  style: const TextStyle(
                                     color: Colors.white,
-                                    size: 18,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
                                   ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.keyboard_arrow_down,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -1761,49 +1720,43 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                     // Filter Icon Pinned to the Right
                     Align(
                       alignment: Alignment.centerRight,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) => setState(() => _isFilterHovered = true),
-                        onExit: (_) => setState(() => _isFilterHovered = false),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _openFilterSheet,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: _isFilterHovered
-                                  ? colors.cardLight
-                                  : colors.cardLight.withValues(alpha: 0),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                SvgPicture.asset(
-                                  'assets/icons/components/filter.svg',
-                                  width: 20,
-                                  height: 20,
-                                  colorFilter: ColorFilter.mode(
-                                    colors.textPrimary,
-                                    BlendMode.srcIn,
-                                  ),
+                      child: TactileWrapper(
+                        onTap: _openFilterSheet,
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? colors.cardLight
+                                : colors.cardLight.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              SvgPicture.asset(
+                                'assets/icons/components/filter.svg',
+                                width: 20,
+                                height: 20,
+                                colorFilter: ColorFilter.mode(
+                                  colors.textPrimary,
+                                  BlendMode.srcIn,
                                 ),
-                                if (_hasActiveFilters)
-                                  Positioned(
-                                    top: -2,
-                                    right: -2,
-                                    child: Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        color: colors.hero,
-                                        shape: BoxShape.circle,
-                                      ),
+                              ),
+                              if (_hasActiveFilters)
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: colors.hero,
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -1815,6 +1768,41 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
               // Breadcrumb Navigation
               _buildBreadcrumbBar(colors),
               _buildFullWidthDivider(),
+
+              if (_storageUsedMB > _storageLimitMB)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.redLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: colors.red,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "Over storage limit (${_storageUsedMB.toStringAsFixed(1)} MB / ${_storageLimitMB.toStringAsFixed(0)} MB). New backups are paused—delete files or upgrade within 30 days to avoid automatic removal of oldest receipts.",
+                          style: TextStyle(
+                            color: colors.red,
+                            fontSize: 11.5,
+                            height: 1.35,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
 
               // Dynamic Explorer Body
               Expanded(

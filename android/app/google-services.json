@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "7609957557-ep099sslkk92ci2l6ho0urqj07lk3q7d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.expilio_v2",
+            "certificate_hash": "c121200daafb36c933ad570bf19c591917189e08"
+          }
+        },
+        {
           "client_id": "7609957557-6c2inj8o2cm4ph0t65f2ak14qq04e0s4.apps.googleusercontent.com",
           "client_type": 3
         }

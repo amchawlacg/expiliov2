@@ -1,133 +1,176 @@
 import 'dart:convert';
-import 'package:google_generative_ai/google_generative_ai.dart';
 import '../models/transaction.dart';
 import '../models/spending_query_models.dart';
 import '../models/message.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:typed_data';
-import 'dart:io';
+import 'package:http/http.dart' as http;
+import 'package:firebase_auth/firebase_auth.dart';
+import '../constants/env_config.dart';
 
 class GeminiService {
-  final String apiKey;
-
-  GeminiService({required this.apiKey});
+ GeminiService();
 
   // Reusable schema definition
-  static final Schema _responseSchema = Schema.object(
-    properties: {
-      'message': Schema.string(
-        description: 'A brief, conversational acknowledgement or reply.',
-      ),
-      'action_type': Schema.string(
-        description: 'Must be one of: QUERY, ADD_DRAFT, NONE',
-      ),
-      'query_intent': Schema.object(
-        nullable: true,
-        properties: {
-          'intent_type': Schema.string(
-            description:
+  static final Map<String, dynamic> _responseSchema = {
+    'type': 'OBJECT',
+    'properties': {
+      'message': {
+        'type': 'STRING',
+        'description': 'A brief, conversational acknowledgement or reply.',
+      },
+      'action_type': {
+        'type': 'STRING',
+        'description': 'Must be one of: QUERY, ADD_DRAFT, CHART, EXPORT, NONE',
+      },
+      'query_intent': {
+        'type': 'OBJECT',
+        'nullable': true,
+        'properties': {
+          'intent_type': {
+            'type': 'STRING',
+            'description':
                 'One of: spending_summary, period_overview, top_categories, top_merchants, list_transactions, unknown',
-          ),
-          'keywords': Schema.array(
-            items: Schema.string(),
-            description: 'Search items/subjects. Exclude action verbs.',
-          ),
-          'start_date': Schema.string(
-            nullable: true,
-            description: 'YYYY-MM-DD',
-          ),
-          'end_date': Schema.string(
-            nullable: true,
-            description: 'YYYY-MM-DD',
-          ),
-          'transaction_type': Schema.string(
-            nullable: true,
-            description: 'expense or income',
-          ),
-          'profile_type': Schema.string(
-            nullable: true,
-            description: 'Personal or Business',
-          ),
-          'payment_method': Schema.string(nullable: true),
-          'min_amount': Schema.number(nullable: true),
-          'max_amount': Schema.number(nullable: true),
-          'limit': Schema.integer(nullable: true),
+          },
+          'keywords': {
+            'type': 'ARRAY',
+            'items': {'type': 'STRING'},
+            'description': 'Search items/subjects. Exclude action verbs.',
+          },
+          'start_date': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'YYYY-MM-DD',
+          },
+          'end_date': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'YYYY-MM-DD',
+          },
+          'transaction_type': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'expense or income',
+          },
+          'profile_type': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'Personal or Business',
+          },
+          'payment_method': {'type': 'STRING', 'nullable': true},
+          'min_amount': {'type': 'NUMBER', 'nullable': true},
+          'max_amount': {'type': 'NUMBER', 'nullable': true},
+          'limit': {'type': 'INTEGER', 'nullable': true},
         },
-      ),
-      'draft_transaction': Schema.object(
-        nullable: true,
-        properties: {
-          'amount': Schema.number(description: 'Numeric amount only.'),
-          'currency': Schema.string(
-            description:
+      },
+      'chart_intent': {
+        'type': 'OBJECT',
+        'nullable': true,
+        'properties': {
+          'chart_type': {
+            'type': 'STRING',
+            'description': 'pie, bar, or line',
+          },
+          'group_by': {
+            'type': 'STRING',
+            'description': 'profile_type, category, or time',
+          },
+          'start_date': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'YYYY-MM-DD',
+          },
+          'end_date': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'YYYY-MM-DD',
+          },
+        },
+      },
+      'draft_transaction': {
+        'type': 'OBJECT',
+        'nullable': true,
+        'properties': {
+          'amount': {'type': 'NUMBER', 'description': 'Numeric amount only.'},
+          'currency': {
+            'type': 'STRING',
+            'description':
                 '3-letter currency code: USD, INR, EUR, GBP, AED, CAD, AUD.',
-          ),
-          'transaction_type': Schema.string(
-            description: 'expense, income, or transfer',
-          ),
-          'profile_type': Schema.string(
-            description: 'Personal or Business',
-          ),
-          'category': Schema.string(
-            nullable: true,
-            description: 'e.g., Food, Travel, Shopping, Bills, Entertainment.',
-          ),
-          'subcategory': Schema.string(
-            nullable: true,
-            description: 'e.g., Restaurant, Coffee, Groceries, Flight, Taxi.',
-          ),
-          'merchant': Schema.string(
-            nullable: true,
-            description: 'Vendor or shop name (e.g. Starbucks, Uber).',
-          ),
-          'payment_method': Schema.string(
-            nullable: true,
-            description: 'Cash, Credit Card, Debit Card, UPI, or Bank.',
-          ),
-          'payment_name': Schema.string(nullable: true),
-          'note': Schema.string(nullable: true),
-          'date': Schema.string(
-            description: 'Date in YYYY-MM-DD format.',
-          ),
+          },
+          'transaction_type': {
+            'type': 'STRING',
+            'description': 'expense, income, or transfer',
+          },
+          'profile_type': {
+            'type': 'STRING',
+            'description': 'Personal or Business',
+          },
+          'category': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'e.g., Food, Travel, Shopping, Bills, Entertainment.',
+          },
+          'subcategory': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'e.g., Restaurant, Coffee, Groceries, Flight, Taxi.',
+          },
+          'merchant': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'Vendor or shop name (e.g. Starbucks, Uber).',
+          },
+          'payment_method': {
+            'type': 'STRING',
+            'nullable': true,
+            'description': 'Cash, Credit Card, Debit Card, UPI, or Bank.',
+          },
+          'payment_name': {'type': 'STRING', 'nullable': true},
+          'note': {'type': 'STRING', 'nullable': true},
+          'date': {
+            'type': 'STRING',
+            'description': 'Date in YYYY-MM-DD format.',
+          },
         },
-      ),
+      },
     },
-    requiredProperties: ['message', 'action_type'],
-  );
+    'required': ['message', 'action_type'],
+  };
 
-  GenerativeModel _getModel() {
+String _getSystemInstruction() {
     final now = DateTime.now();
     final today =
         "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
 
-    return GenerativeModel(
-      model: 'gemini-3.1-flash-lite',
-      apiKey: apiKey,
-      generationConfig: GenerationConfig(
-        responseMimeType: 'application/json',
-        responseSchema: _responseSchema,
-      ),
-      systemInstruction: Content.system('''
+    return '''
 You are Expilio, a personal finance assistant.
 Today's Date: $today (${now.year}).
 
 DECISION RULES:
-1. "action_type": Must be strictly one of ["QUERY", "ADD_DRAFT", "NONE"].
+1. "action_type": Must be strictly one of ["QUERY", "ADD_DRAFT", "CHART", "EXPORT", "NONE"].
 2. "ADD_DRAFT": Choose when the user records spending, buying, earning, or receiving money (e.g., "I spent \$10 on coffee today at Starbucks").
-   - Extract: amount, currency (default "USD" unless specified), merchant ("Starbucks"), category ("Food"), subcategory ("Coffee"), payment_method (if mentioned, else "Cash"), and note.
-   - Resolve relative dates ("today", "yesterday", "last Friday") into exact YYYY-MM-DD dates using Today's Date.
-   - Set "query_intent" to null.
+  - Extract: amount, currency (default "USD" unless specified), merchant ("Starbucks"), category ("Food"), subcategory ("Coffee"), payment_method (if mentioned, else "Cash"), and note.
+  - Resolve relative dates ("today", "yesterday", "last Friday") into exact YYYY-MM-DD dates using Today's Date.
+  - Set "query_intent" to null.
 3. "QUERY": Choose when the user asks questions about their existing transactions, totals, or history (e.g., "How much did I spend on coffee in May?").
-   - Extract keywords and date ranges into "query_intent".
-   - "intent_type" must be strictly one of: ["spending_summary", "period_overview", "top_categories", "top_merchants", "list_transactions", "unknown"].
-   - Set "draft_transaction" to null.
+  - Extract keywords and date ranges into "query_intent".
+  - "intent_type" must be strictly one of: ["spending_summary", "period_overview", "top_categories", "top_merchants", "list_transactions", "unknown"].
+  - Set "draft_transaction" to null.
 4. "NONE": Choose for casual conversation or non-transaction advice. Set both nested objects to null.
 5. "IMAGE / RECEIPT ATTACHED": If an image/document is provided, treat it as a receipt or bill. Extract the total amount, merchant/store name, transaction date, and likely category into "ADD_DRAFT".
-'''),
-    );
+6. "CHART": Choose when the user asks to visualize, compare visually, graph, or chart spending (e.g., "Compare personal vs business spending this month", "Show a chart of my expenses").
+- "chart_type": "pie" for distributions (e.g. personal vs business), "bar" for categorized comparisons, "line" for trends over time.
+- "group_by": "profile_type" when comparing personal vs business, "category" for spending categories, "time" for daily/monthly trends.
+- Extract "start_date" and "end_date" based on Today's Date.
+- Set "draft_transaction" and "query_intent" to null.
+7. "EXPORT": Use when the user asks to export, download, email, or share their transactions as CSV, spreadsheet, or report.
+- Populate "query_intent" with date range and any specified filters.
+- If the user doesn't explicitly mention "expenses only" or "income only", leave "transaction_type" as null.
+- Set "draft_transaction" and "chart_intent" to null.
+''';
   }
 
-  Future<GeminiChatResult> processMessage(
+Future<GeminiChatResult> processMessage(
     String prompt, {
     List<MessageModel> history = const [],
     Uint8List? attachmentBytes,
@@ -141,7 +184,8 @@ DECISION RULES:
           : history;
 
       // 2. Convert and sanitize history to enforce strict user/model alternation
-      final List<Content> contents = [];
+      final List<Map<String, dynamic>> contents = [];
+
       String? lastRole;
 
       for (final msg in recentHistory) {
@@ -157,35 +201,82 @@ DECISION RULES:
           continue;
         }
 
-        contents.add(Content(role, [TextPart(msg.message)]));
+        contents.add({
+          'role': role,
+          'parts': [
+            {'text': msg.message}
+          ],
+        });
         lastRole = role;
       }
 
       // 3. Ensure history does NOT end with a 'user' role before appending prompt
-      if (contents.isNotEmpty && contents.last.role == 'user') {
+      if (contents.isNotEmpty && contents.last['role'] == 'user') {
         contents.removeLast();
       }
 
       // 4. Append current user prompt (supports multimodal image input)
-      final List<Part> userParts = [];
+      final List<Map<String, dynamic>> userParts = [];
 
       if (attachmentBytes != null &&
           attachmentMimeType != null &&
           attachmentBytes.isNotEmpty) {
-        userParts.add(DataPart(attachmentMimeType, attachmentBytes));
+        userParts.add({
+          'inlineData': {
+            'mimeType': attachmentMimeType,
+            'data': base64Encode(attachmentBytes),
+          }
+        });
       }
 
       final effectivePrompt = prompt.trim().isNotEmpty
           ? prompt.trim()
           : "Scan this receipt and log the transaction.";
-      userParts.add(TextPart(effectivePrompt));
+      userParts.add({'text': effectivePrompt});
 
-      contents.add(Content.multi(userParts));
+      contents.add({
+        'role': 'user',
+        'parts': userParts,
+      });
 
-      // 5. Send to model generated with current date
-      final model = _getModel();
-      final response = await model.generateContent(contents);
-      final rawText = response.text;
+      // 5. Send to Cloudways /ai/query proxy
+      final userId = FirebaseAuth.instance.currentUser?.uid ?? '';
+      final httpResponse = await http.post(
+        Uri.parse('${EnvConfig.baseUrl}/ai/query'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (userId.isNotEmpty) 'X-User-Id': userId,
+        },
+        body: jsonEncode({
+          'user_id': userId,
+          'model': 'gemini-3.1-flash-lite',
+          'contents': contents,
+          'system_instruction': {
+            'parts': [
+              {'text': _getSystemInstruction()}
+            ]
+          },
+          'generation_config': {
+            'responseMimeType': 'application/json',
+            'responseSchema': _responseSchema,
+          },
+        }),
+      );
+
+      if (httpResponse.statusCode != 200) {
+        debugPrint(
+            "💥 AI PROXY HTTP ${httpResponse.statusCode}: ${httpResponse.body}");
+        return GeminiChatResult(
+          message: "Sorry, I ran into an error processing that.",
+          actionType: AiActionType.none,
+        );
+      }
+
+      final Map<String, dynamic> outerJson = jsonDecode(httpResponse.body);
+      final candidates = outerJson['candidates'] as List<dynamic>?;
+      final rawText = candidates != null && candidates.isNotEmpty
+          ? (candidates[0]['content']?['parts']?[0]?['text'] as String?)
+          : null;
 
       if (rawText == null || rawText.trim().isEmpty) {
         return GeminiChatResult(
@@ -253,6 +344,26 @@ DECISION RULES:
         );
       }
 
+      if (rawAction == 'CHART' && json['chart_intent'] != null) {
+        final chartMap = Map<String, dynamic>.from(json['chart_intent']);
+        return GeminiChatResult(
+          message: message.isNotEmpty ? message : "Here is your breakdown:",
+          actionType: AiActionType.chart,
+          chartIntent: ChartIntent.fromJson(chartMap),
+        );
+      }
+
+      if (rawAction == 'EXPORT' && json['query_intent'] != null) {
+        final intentMap = Map<String, dynamic>.from(json['query_intent']);
+        intentMap['intent'] = intentMap['intent_type'];
+
+        return GeminiChatResult(
+          message: message.isNotEmpty ? message : "Preparing your export...",
+          actionType: AiActionType.export,
+          queryIntent: SpendingQueryIntent.fromJson(intentMap),
+        );
+      }
+
       return GeminiChatResult(
         message: message,
         actionType: AiActionType.none,
@@ -266,4 +377,5 @@ DECISION RULES:
       );
     }
   }
+
 }

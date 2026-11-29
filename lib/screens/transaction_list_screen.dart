@@ -17,6 +17,9 @@ import '../constants/currency_constants.dart';
 import '../widgets/app_snackbar.dart';
 import '../services/sync_service.dart';
 
+import 'profile/ProfileScreen.dart';
+import '../widgets/tactile_wrapper.dart';
+
 class TransactionListScreen extends StatefulWidget {
   const TransactionListScreen({super.key});
 
@@ -47,12 +50,6 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
   // Active focused date on the horizontal wheel
   DateTime activeDate = DateTime.now();
-
-  bool _isAddButtonHovered = false; // 👈 Add it here
-  bool _isRangeDropdownHovered = false;
-
-  bool _isFilterHovered = false;
-  bool _isSortHovered = false;
 
   static const List<String> months = [
     "January",
@@ -166,7 +163,8 @@ class TransactionListScreenState extends State<TransactionListScreen> {
             currencyData.first['symbol'] as String? ?? defaultSymbol;
         // Always load the true rate to USD anchor from SQLite (EUR = 1.08, CAD = 0.73, USD = 1.0)
         activeCurrencyRate =
-            (currencyData.first['rate_to_base'] as num?)?.toDouble() ?? defaultRate;
+            (currencyData.first['rate_to_base'] as num?)?.toDouble() ??
+            defaultRate;
       });
     } else {
       setState(() {
@@ -308,19 +306,19 @@ class TransactionListScreenState extends State<TransactionListScreen> {
   }
 
   double get totalAmount {
-  final rawBaseTotal = filteredTransactions.fold(0.0, (sum, item) {
-    final type = item.transactionType.toLowerCase();
-    final val = item.baseAmount;
-    if (type == "income") return sum + val;
-    if (type == "expense") return sum - val;
-    return sum;
-  });
+    final rawBaseTotal = filteredTransactions.fold(0.0, (sum, item) {
+      final type = item.transactionType.toLowerCase();
+      final val = item.baseAmount;
+      if (type == "income") return sum + val;
+      if (type == "expense") return sum - val;
+      return sum;
+    });
 
-  // USD total converted to active view currency (e.g. Total USD / 1.08 = EUR)
-  return activeCurrencyRate > 0
-      ? (rawBaseTotal / activeCurrencyRate)
-      : rawBaseTotal;
-}
+    // USD total converted to active view currency (e.g. Total USD / 1.08 = EUR)
+    return activeCurrencyRate > 0
+        ? (rawBaseTotal / activeCurrencyRate)
+        : rawBaseTotal;
+  }
 
   Widget _buildCardContainer(List<Widget> children) {
     return Container(
@@ -364,8 +362,6 @@ class TransactionListScreenState extends State<TransactionListScreen> {
         return null;
       }
     }
-
-    bool isCustomApplyHovered = false;
 
     await showModalBottomSheet(
       context: context,
@@ -527,61 +523,35 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       Center(
                         child: SizedBox(
                           width: 140,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) => setModalState(
-                              () => isCustomApplyHovered = true,
-                            ),
-                            onExit: (_) => setModalState(
-                              () => isCustomApplyHovered = false,
-                            ),
-                            child: AnimatedContainer(
+                          height: 38,
+                          child: TactileWrapper(
+                            onTap: () {
+                              final parsedFrom =
+                                  parseDate(fromController.text) ?? tempFrom;
+                              final parsedTo =
+                                  parseDate(toController.text) ?? tempTo;
+
+                              setState(() {
+                                customFromDate = parsedFrom;
+                                customToDate = parsedTo;
+                                selectedRange = "Custom Date";
+                              });
+                              Navigator.pop(ctx);
+                            },
+                            builder: (context, isActive) => AnimatedContainer(
                               duration: const Duration(milliseconds: 150),
                               curve: Curves.easeInOut,
+                              alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: isCustomApplyHovered
-                                    ? Color.alphaBlend(
-                                        colors.heroLight,
-                                        colors.hero,
-                                      )
-                                    : colors.hero,
-                                borderRadius: BorderRadius.circular(12),
+                                color: isActive ? colors.heroLight : colors.hero,
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  elevation: 0,
-                                  shadowColor: Colors.transparent,
-                                  backgroundColor: Colors.transparent,
-                                  surfaceTintColor: Colors.transparent,
-                                  minimumSize: const Size(
-                                    0,
-                                    kMinInteractiveDimension,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                onPressed: () {
-                                  final parsedFrom =
-                                      parseDate(fromController.text) ??
-                                      tempFrom;
-                                  final parsedTo =
-                                      parseDate(toController.text) ?? tempTo;
-
-                                  setState(() {
-                                    customFromDate = parsedFrom;
-                                    customToDate = parsedTo;
-                                    selectedRange = "Custom Date";
-                                  });
-                                  Navigator.pop(ctx);
-                                },
-                                child: const Text(
-                                  "Apply",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
+                              child: const Text(
+                                "Apply",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
                                 ),
                               ),
                             ),
@@ -627,9 +597,6 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       elevation: 0,
       isScrollControlled: true,
       builder: (ctx) {
-        bool isResetHovered = false;
-        bool isApplyHovered = false;
-
         return StatefulBuilder(
           builder: (context, setModalState) {
             final isAllCategoriesSelected = tempCategories.contains("All");
@@ -1282,61 +1249,39 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                         const SizedBox(height: 20),
 
                         // Reset and Apply Buttons
-                        // Reset and Apply Buttons
                         Row(
                           children: [
                             // Reset Button
                             Expanded(
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) =>
-                                    setModalState(() => isResetHovered = true),
-                                onExit: (_) =>
-                                    setModalState(() => isResetHovered = false),
-                                child: AnimatedContainer(
-                                  height: 38,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  decoration: BoxDecoration(
-                                    color: isResetHovered
-                                        ? colors.secondaryLight
-                                        : colors.secondary,
-                                    /*color: colors.cardLight.withValues(
-                                      alpha: isResetHovered ? 0.20 : 0.0,
-                                    ),*/
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: colors.cardLight.withValues(
-                                        alpha: isResetHovered ? 1.0 : 0.8,
-                                      ),
-                                      width: 1.0,
-                                    ),
-                                  ),
-                                  child: OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      elevation: 0,
-                                      backgroundColor: Colors.transparent,
-                                      shadowColor: Colors.transparent,
-                                      surfaceTintColor: Colors.transparent,
-                                      overlayColor: Colors.transparent,
-                                      minimumSize: Size.zero,
-                                      side: BorderSide.none,
-                                      padding: EdgeInsets.zero,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          999,
+                              child: SizedBox(
+                                height: 38,
+                                child: TactileWrapper(
+                                  onTap: () {
+                                    setModalState(() {
+                                      tempTypeFilter = "All";
+                                      tempProfileFilter = "All";
+                                      tempCategories = ["All"];
+                                      minController.clear();
+                                      maxController.clear();
+                                    });
+                                  },
+                                  builder: (context, isActive) =>
+                                      AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    curve: Curves.easeInOut,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isActive
+                                          ? colors.secondaryLight
+                                          : colors.secondary,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: colors.cardLight.withValues(
+                                          alpha: isActive ? 1.0 : 0.8,
                                         ),
+                                        width: 1.0,
                                       ),
                                     ),
-                                    onPressed: () {
-                                      setModalState(() {
-                                        tempTypeFilter = "All";
-                                        tempProfileFilter = "All";
-                                        tempCategories = ["All"];
-                                        minController.clear();
-                                        maxController.clear();
-                                      });
-                                    },
                                     child: Text(
                                       "Reset",
                                       style: TextStyle(
@@ -1353,68 +1298,51 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
                             // Apply Button
                             Expanded(
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) =>
-                                    setModalState(() => isApplyHovered = true),
-                                onExit: (_) =>
-                                    setModalState(() => isApplyHovered = false),
-                                child: AnimatedContainer(
-                                  height: 38,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  decoration: BoxDecoration(
-                                    color: isApplyHovered
-                                        ? colors.heroLight
-                                        : colors.hero,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      elevation: 0,
-                                      backgroundColor: Colors.transparent,
-                                      shadowColor: Colors.transparent,
-                                      surfaceTintColor: Colors.transparent,
-                                      overlayColor: Colors.transparent,
-                                      minimumSize: Size.zero,
-                                      padding: EdgeInsets.zero,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
+                              child: SizedBox(
+                                height: 38,
+                                child: TactileWrapper(
+                                  onTap: () {
+                                    final parsedMin = double.tryParse(
+                                      minController.text.trim(),
+                                    );
+                                    final parsedMax = double.tryParse(
+                                      maxController.text.trim(),
+                                    );
+
+                                    // Validation: Check if min is greater than max
+                                    if (parsedMin != null &&
+                                        parsedMax != null &&
+                                        parsedMin > parsedMax) {
+                                      HapticFeedback.vibrate();
+                                      context.showSnackBar(
+                                        "Max amount must be greater than or equal to Min amount.",
+                                        type: SnackBarType.error,
+                                      );
+                                      return;
+                                    }
+
+                                    setState(() {
+                                      selectedTypeFilter = tempTypeFilter;
+                                      selectedProfileFilter =
+                                          tempProfileFilter;
+                                      selectedCategories = tempCategories;
+                                      minAmountFilter = parsedMin;
+                                      maxAmountFilter = parsedMax;
+                                    });
+
+                                    Navigator.pop(ctx);
+                                  },
+                                  builder: (context, isActive) =>
+                                      AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    curve: Curves.easeInOut,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isActive
+                                          ? colors.heroLight
+                                          : colors.hero,
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
-                                    onPressed: () {
-                                      final parsedMin = double.tryParse(
-                                        minController.text.trim(),
-                                      );
-                                      final parsedMax = double.tryParse(
-                                        maxController.text.trim(),
-                                      );
-
-                                      // Validation: Check if min is greater than max
-                                      if (parsedMin != null &&
-                                          parsedMax != null &&
-                                          parsedMin > parsedMax) {
-                                        HapticFeedback.vibrate();
-                                        context.showSnackBar(
-                                          "Max amount must be greater than or equal to Min amount.",
-                                          type: SnackBarType.error,
-                                        );
-                                        return;
-                                      }
-
-                                      setState(() {
-                                        selectedTypeFilter = tempTypeFilter;
-                                        selectedProfileFilter =
-                                            tempProfileFilter;
-                                        selectedCategories = tempCategories;
-                                        minAmountFilter = parsedMin;
-                                        maxAmountFilter = parsedMax;
-                                      });
-
-                                      Navigator.pop(ctx);
-                                    },
                                     child: const Text(
                                       "Apply",
                                       style: TextStyle(
@@ -1622,15 +1550,27 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
           final isCurrentYear = year == DateTime.now().year;
           final shortName = months[monthIndex].substring(0, 3);
+          final shortYear = (year % 100).toString().padLeft(2, '0');
 
           final String displayText;
           if (isSelected) {
             displayText = isCurrentYear
                 ? months[monthIndex]
-                : "${months[monthIndex]} '$year";
+                : "${months[monthIndex]} $shortYear";
           } else {
-            displayText = isCurrentYear ? shortName : "$shortName '$year";
+            displayText = isCurrentYear ? shortName : "$shortName $shortYear";
           }
+
+          final labelWidget = Text(
+            displayText,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: isSelected ? 13 : 10,
+              fontWeight: FontWeight.w500,
+              color: isSelected ? colors.textPrimary : colors.textSecondary,
+            ),
+          );
 
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -1644,13 +1584,11 @@ class TransactionListScreenState extends State<TransactionListScreen> {
               }
             },
             child: Center(
-              child: Text(
-                displayText,
-                style: TextStyle(
-                  fontSize: isSelected ? 13 : 10,
-                  fontWeight: isSelected ? FontWeight.w500 : FontWeight.w500,
-                  color: isSelected ? colors.textPrimary : colors.textSecondary,
-                ),
+              child: OverflowBox(
+                maxWidth: double.infinity,
+                child: isSelected
+                    ? Transform.scale(scale: 1.06, child: labelWidget)
+                    : labelWidget,
               ),
             ),
           );
@@ -1658,7 +1596,6 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       ),
     );
   }
-
   Widget _buildHorizontalYears() {
     final colors = context.colors;
 
@@ -1742,142 +1679,152 @@ class TransactionListScreenState extends State<TransactionListScreen> {
           children: [
             const SizedBox(height: 14),
 
-            // 1. Top Header Row (Centered Date Dropdown + Right-aligned Action Icons)
+            // 1. Top Header Row (Left Settings + Centered Date Dropdown + Right Action Icons)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
+                  // Pinned Settings Icon to the Left
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TactileWrapper(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ProfileScreen(),
+                          ),
+                        );
+                      },
+                      builder: (context, isActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? colors.cardLight
+                              : colors.cardLight.withValues(alpha: 0),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/icons/settings.svg',
+                          width: 20,
+                          height: 20,
+                          colorFilter: ColorFilter.mode(
+                            colors.textPrimary,
+                            BlendMode.srcIn,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                   // Centered Dropdown Button
                   Builder(
                     builder: (buttonContext) {
-                      return MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) =>
-                            setState(() => _isRangeDropdownHovered = true),
-                        onExit: (_) =>
-                            setState(() => _isRangeDropdownHovered = false),
-                        child: AnimatedContainer(
+                      return TactileWrapper(
+                        enableHaptics: true,
+                        onTap: () async {
+                          final renderBox =
+                              buttonContext.findRenderObject() as RenderBox;
+                          final overlay =
+                              Navigator.of(
+                                    context,
+                                  ).overlay!.context.findRenderObject()
+                                  as RenderBox;
+
+                          final target = Rect.fromPoints(
+                            renderBox.localToGlobal(
+                              Offset.zero,
+                              ancestor: overlay,
+                            ),
+                            renderBox.localToGlobal(
+                              renderBox.size.bottomRight(Offset.zero),
+                              ancestor: overlay,
+                            ),
+                          );
+
+                          final selected = await showMenu<String>(
+                            context: context,
+                            color: colors.card,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            position: RelativeRect.fromRect(
+                              target,
+                              Offset.zero & overlay.size,
+                            ),
+                            items: rangeOptions.map((String value) {
+                              final isSelected = value == selectedRange;
+                              return PopupMenuItem<String>(
+                                value: value,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      value,
+                                      style: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    if (isSelected)
+                                      Icon(
+                                        Icons.check,
+                                        color: colors.textPrimary,
+                                        size: 18,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          );
+
+                          if (selected == "Custom Date") {
+                            await _pickCustomRange();
+                          } else if (selected != null) {
+                            setState(() {
+                              selectedRange = selected;
+                              activeDate = DateTime.now();
+                              _initControllers();
+                            });
+                          }
+                        },
+                        builder: (context, isActive) => AnimatedContainer(
                           height: 38,
-                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          duration: const Duration(milliseconds: 150),
                           curve: Curves.easeInOut,
                           decoration: BoxDecoration(
-                            color: _isRangeDropdownHovered
-                                ? colors.heroLight
-                                : colors.hero,
+                            color: isActive ? colors.heroLight : colors.hero,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              elevation: 0,
-                              shadowColor: Colors.transparent,
-                              backgroundColor: Colors.transparent,
-                              surfaceTintColor: Colors.transparent,
-                              minimumSize: Size.zero,
-                              overlayColor: Colors.transparent,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                            ),
-                            onPressed: () async {
-                              final renderBox =
-                                  buttonContext.findRenderObject() as RenderBox;
-                              final overlay =
-                                  Navigator.of(
-                                        context,
-                                      ).overlay!.context.findRenderObject()
-                                      as RenderBox;
-
-                              final target = Rect.fromPoints(
-                                renderBox.localToGlobal(
-                                  Offset.zero,
-                                  ancestor: overlay,
-                                ),
-                                renderBox.localToGlobal(
-                                  renderBox.size.bottomRight(Offset.zero),
-                                  ancestor: overlay,
-                                ),
-                              );
-
-                              final selected = await showMenu<String>(
-                                context: context,
-                                color: colors.card,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                position: RelativeRect.fromRect(
-                                  target,
-                                  Offset.zero & overlay.size,
-                                ),
-                                items: rangeOptions.map((String value) {
-                                  final isSelected = value == selectedRange;
-                                  return PopupMenuItem<String>(
-                                    value: value,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          value,
-                                          style: TextStyle(
-                                            color: isSelected
-                                                ? colors.textPrimary
-                                                : colors.textPrimary,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w500
-                                                : FontWeight.w500,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                        if (isSelected)
-                                          Icon(
-                                            Icons.check,
-                                            color: colors.textPrimary,
-                                            size: 18,
-                                          ),
-                                      ],
-                                    ),
-                                  );
-                                }).toList(),
-                              );
-
-                              if (selected == "Custom Date") {
-                                await _pickCustomRange();
-                              } else if (selected != null) {
-                                setState(() {
-                                  selectedRange = selected;
-                                  activeDate = DateTime.now();
-                                  _initControllers();
-                                });
-                              }
-                            },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  selectedRange,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.keyboard_arrow_down,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                selectedRange,
+                                style: const TextStyle(
                                   color: Colors.white,
-                                  size: 18,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
                                 ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.keyboard_arrow_down,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ],
                           ),
                         ),
                       );
                     },
                   ),
+
                   // Filter & Sort SVG Icons pinned to the right
                   Align(
                     alignment: Alignment.centerRight,
@@ -1885,34 +1832,24 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         // 1. Filter Button
-                        MouseRegion(
-                          //aman
-                          cursor: SystemMouseCursors.click,
-                          onEnter: (_) =>
-                              setState(() => _isFilterHovered = true),
-                          onExit: (_) =>
-                              setState(() => _isFilterHovered = false),
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _openFilterSheet,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: _isFilterHovered
-                                    ? colors.cardLight
-                                    : colors.cardLight.withValues(alpha: 0),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: SvgPicture.asset(
-                                'assets/icons/components/filter.svg',
-                                width: 20,
-                                height: 20,
-                                // REPLACE WITH:
-                                colorFilter: ColorFilter.mode(
-                                  colors.textPrimary,
-                                  BlendMode.srcIn,
-                                ),
+                        TactileWrapper(
+                          onTap: _openFilterSheet,
+                          builder: (context, isActive) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? colors.cardLight
+                                  : colors.cardLight.withValues(alpha: 0),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: SvgPicture.asset(
+                              'assets/icons/components/filter.svg',
+                              width: 20,
+                              height: 20,
+                              colorFilter: ColorFilter.mode(
+                                colors.textPrimary,
+                                BlendMode.srcIn,
                               ),
                             ),
                           ),
@@ -1920,30 +1857,24 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                         const SizedBox(width: 4),
 
                         // 2. Sort Button
-                        MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          onEnter: (_) => setState(() => _isSortHovered = true),
-                          onExit: (_) => setState(() => _isSortHovered = false),
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _openSortSheet,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: _isSortHovered
-                                    ? colors.cardLight
-                                    : colors.cardLight.withValues(alpha: 0),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: SvgPicture.asset(
-                                'assets/icons/components/sort.svg',
-                                width: 20,
-                                height: 20,
-                                colorFilter: ColorFilter.mode(
-                                  colors.textPrimary,
-                                  BlendMode.srcIn,
-                                ),
+                        TactileWrapper(
+                          onTap: _openSortSheet,
+                          builder: (context, isActive) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? colors.cardLight
+                                  : colors.cardLight.withValues(alpha: 0),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: SvgPicture.asset(
+                              'assets/icons/components/sort.svg',
+                              width: 20,
+                              height: 20,
+                              colorFilter: ColorFilter.mode(
+                                colors.textPrimary,
+                                BlendMode.srcIn,
                               ),
                             ),
                           ),
@@ -1972,8 +1903,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       activeCurrencySymbol,
                       style: TextStyle(
                         fontSize: 20,
-                        color:
-                            colors.textPrimary, // Keeps the default text color
+                        color: colors.textPrimary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1993,10 +1923,9 @@ class TransactionListScreenState extends State<TransactionListScreen> {
             const SizedBox(height: 0),
             _buildTimeframeSlider(),
             const SizedBox(height: 4),
-            // 👇 Full screen width divider directly under the slider
             _buildFullWidthDivider(),
 
-            // 4. Transaction List
+            // 3. Transaction List
             Expanded(
               child: currentList.isEmpty
                   ? Center(
@@ -2042,41 +1971,6 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                     ),
             ),
           ],
-        ),
-      ),
-
-      floatingActionButton: MouseRegion(
-        //aman
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isAddButtonHovered = true),
-        onExit: (_) => setState(() => _isAddButtonHovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const AddTransactionScreen(),
-              ),
-            );
-            loadTransactions();
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: _isAddButtonHovered
-                  ? colors.heroBackground
-                  : colors.heroBackground.withValues(alpha: 0),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: SvgPicture.asset(
-              'assets/icons/components/add.svg',
-              width: 40,
-              height: 40,
-              colorFilter: ColorFilter.mode(colors.hero, BlendMode.srcIn),
-            ),
-          ),
         ),
       ),
     );

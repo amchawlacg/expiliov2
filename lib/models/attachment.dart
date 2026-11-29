@@ -1,12 +1,13 @@
 class AttachmentModel {
   final int? id;
-  final String? transactionId; // Made optional for when creating an attachment before transaction ID is assigned
+  final String? transactionId;
   final String fileName;
   final String? localPath;
-  final String? localThumbnailPath; // Added for local low-res thumbnails
+  final String? localThumbnailPath;
   final String? cloudUrl;
-  final String? cloudThumbnailUrl; // Added for R2 low-res thumbnails
+  final String? cloudThumbnailUrl;
   final String? fileType;
+  final int fileSize;
   final bool isSynced;
   final bool isDeleted;
   final DateTime createdAt;
@@ -21,6 +22,7 @@ class AttachmentModel {
     this.cloudUrl,
     this.cloudThumbnailUrl,
     this.fileType,
+    this.fileSize = 0,
     this.isSynced = false,
     this.isDeleted = false,
     required this.createdAt,
@@ -37,6 +39,7 @@ class AttachmentModel {
       'cloud_url': cloudUrl,
       'cloud_thumbnail_url': cloudThumbnailUrl,
       'file_type': fileType,
+      'file_size': fileSize,
       'is_synced': isSynced ? 1 : 0,
       'is_deleted': isDeleted ? 1 : 0,
       'created_at': createdAt.toIso8601String(),
@@ -54,6 +57,7 @@ class AttachmentModel {
       cloudUrl: map['cloud_url'] as String?,
       cloudThumbnailUrl: map['cloud_thumbnail_url'] as String?,
       fileType: map['file_type'] as String?,
+      fileSize: (map['file_size'] as num?)?.toInt() ?? 0,
       isSynced: (map['is_synced'] as int?) == 1,
       isDeleted: (map['is_deleted'] as int?) == 1,
       createdAt: DateTime.parse(map['created_at'] as String),
@@ -70,6 +74,7 @@ class AttachmentModel {
     String? cloudUrl,
     String? cloudThumbnailUrl,
     String? fileType,
+    int? fileSize,
     bool? isSynced,
     bool? isDeleted,
     DateTime? createdAt,
@@ -84,6 +89,7 @@ class AttachmentModel {
       cloudUrl: cloudUrl ?? this.cloudUrl,
       cloudThumbnailUrl: cloudThumbnailUrl ?? this.cloudThumbnailUrl,
       fileType: fileType ?? this.fileType,
+      fileSize: fileSize ?? this.fileSize,
       isSynced: isSynced ?? this.isSynced,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,

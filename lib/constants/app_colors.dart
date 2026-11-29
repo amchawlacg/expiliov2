@@ -16,8 +16,8 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
   // Accents & Brand
   final Color primary;
   final Color hero;
-  final Color heroLight;//final Color purpleLight;
-  final Color heroShadow;//final Color lightPurple;
+  final Color heroLight;
+  final Color heroShadow;
   final Color heroBackground;
 
   final Color secondary;
@@ -27,6 +27,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
   final Color textPrimary;
   final Color textSecondary;
   final Color textHint;
+  final Color textClock;
 
   // Borders & Dividers
   final Color border;
@@ -77,6 +78,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     required this.textPrimary,
     required this.textSecondary,
     required this.textHint,
+    required this.textClock,
     required this.border,
     required this.divider,
     required this.borderHover,
@@ -102,23 +104,24 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
   // 🌙 DARK THEME PALETTE
   // ===========================================================================
   static const dark = AppColorScheme(
-    background: Color(0xff121212),
-    card: Color(0xff1e1e1e),
+    background: Color(0xff0f0f0f),
+    card: Color(0xff0f0f0f),
     cardLight: Color(0xff2a2a2a),
-    red: Color(0xffE03131),
-    redLight: Color(0xFFFFDFDF),
+    red: Color.fromARGB(255, 250, 69, 90),
+    redLight: Color.fromARGB(255, 67, 34, 34),
     green: Color(0xff2B8A3E),
     greenLight: Color(0xffADEAB9),
     primary: Color(0xff7BC000),
-    hero: Color.fromARGB(255, 0, 145, 255),
-    heroLight: Color.fromARGB(255, 92, 184, 255),
+    hero: Color.fromARGB(255, 0, 111, 208),
+    heroLight: Color.fromARGB(255, 0, 126, 222),///heroLight: Color.fromARGB(255, 92, 184, 255),
     heroShadow: Color.fromARGB(255, 216, 194, 255),
-    heroBackground: Colors.lightBlue,
+    heroBackground: Color.fromARGB(255, 41, 44, 110),
+    secondaryLight: Color.fromARGB(255, 59, 59, 59),
     secondary: Color(0xff2a2a2a),
-    secondaryLight: Color.fromARGB(255, 188, 145, 145),
-    textPrimary: Colors.white,
+    textPrimary: Color(0xffE3E3E3),
     textSecondary: Color(0xffA8A8A8),
     textHint: Color(0xff7D7D7D),
+    textClock: Color.fromARGB(255, 233, 233, 233),
     border: Color(0xff413A39),
     divider: Color(0xff3B3534),
     borderHover: Color(0xff57504F),
@@ -132,9 +135,9 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     incomeBackground: Color(0xff173827),
     expenseBackground: Color(0xff401F22),
     transferBackground: Color(0xff1C3448),
-    chatBubbleUser: Color(0xff2A3D14), // Subtle dark green container matching brand
-    chatBubbleUserText: Color(0xffD6F8A8),
-    chatBubbleBotText: Colors.white,
+    chatBubbleUser: Color(0xff171717), // Subtle dark green container matching brand
+    chatBubbleUserText: Color(0xffE3E3E3),
+    chatBubbleBotText: Color(0xffE3E3E3),
     shadow: Color(0x33000000),
     idle: Color.fromARGB(255, 170, 173, 176),
     hover: Color.fromARGB(255, 129, 130, 131),
@@ -144,23 +147,24 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
   // ☀️ LIGHT THEME PALETTE
   // ===========================================================================
   static const light = AppColorScheme(
-    background: Color.fromARGB(255, 254, 254, 255),
+    background: Color(0xffFFFFFF),
     card: Color(0xffFFFFFF),
     cardLight: Color.fromARGB(255, 242, 242, 247),
-    red: Color(0xffE03131),
+    red: Color.fromARGB(255, 255, 81, 81),
     redLight: Color(0xffffdfdf),
     green: Color(0xff2B8A3E),
     greenLight: Color(0xffADEAB9),
     primary: Color(0xff5C940D),
-    hero: Color.fromARGB(255, 0, 136, 255),
-    heroLight: Color.fromARGB(255, 30, 110, 244),
+    hero: Color(0xFF0088FF),
+    heroLight: Color(0xFF007EDE),//heroLight: Color.fromARGB(255, 92, 184, 255),
     heroShadow: Color.fromARGB(255, 216, 194, 255),
     heroBackground:  Color.fromARGB(255, 203, 232, 255),
-    secondary: Color(0xffFFFFFF),
+    secondary: Color.fromARGB(255, 182, 187, 191),
     secondaryLight: Color.fromARGB(255, 242, 242, 247), //same as card
     textPrimary: Color(0xff212529),
     textSecondary: Color(0xff6C757D),
     textHint: Color(0xffADB5BD),
+    textClock: Colors.white,
     border: Color(0xffDEE2E6),
     divider: Color(0xffE9ECEF),
     borderHover: Color(0xffCED4DA),
@@ -174,7 +178,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     incomeBackground: Color(0xffD3F9D8),
     expenseBackground: Color(0xffFFE3E3),
     transferBackground: Color(0xffD0EBFF),
-    chatBubbleUser: Color.fromARGB(255, 30, 49, 255), // Soft light-tint container
+    chatBubbleUser: Color(0xFF0088FF),
     chatBubbleUserText: Color.fromARGB(255, 251, 252, 251),
     chatBubbleBotText: Color(0xff212529),
     shadow: Color(0x1A000000),
@@ -200,6 +204,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     Color? textPrimary,
     Color? textSecondary,
     Color? textHint,
+    Color? textClock,
     Color? border,
     Color? divider,
     Color? borderHover,
@@ -238,6 +243,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       textHint: textHint ?? this.textHint,
+      textClock: textClock ?? this.textClock,
       border: border ?? this.border,
       divider: divider ?? this.divider,
       borderHover: borderHover ?? this.borderHover,
@@ -281,6 +287,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textHint: Color.lerp(textHint, other.textHint, t)!,
+      textClock: Color.lerp(textClock, other.textClock, t)!,
       border: Color.lerp(border, other.border, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
       borderHover: Color.lerp(borderHover, other.borderHover, t)!,

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../constants/app_colors.dart';
 
-import 'invoice_gallery_screen.dart';
 import 'chat_screen.dart';
 import 'transaction_list_screen.dart';
 import 'insights_screen.dart';
-import 'ProfileScreen.dart';
-
-import 'package:flutter_svg/flutter_svg.dart';
+import 'add_transaction_screen.dart';
+import 'ledger_screen.dart';
+import '../widgets/tactile_wrapper.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -18,20 +18,20 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  // 0: Invoices, 1: Chat, 2: Spending, 3: Insights, 4: Profile
-  int selectedIndex = 1;
+  // 0: Chat, 1: Spending, 2: Insights, 3: Ledger
+  int selectedIndex = 0;
 
-  final GlobalKey<TransactionListScreenState> _spendingKey = GlobalKey<TransactionListScreenState>();
+  final GlobalKey<TransactionListScreenState> _spendingKey =
+      GlobalKey<TransactionListScreenState>();
 
   // Tracks which tabs have been opened at least once to prevent cold-boot overload
-  final Set<int> _loadedTabs = {1};
+  final Set<int> _loadedTabs = {0};
 
   late final List<Widget Function()> _screenBuilders = [
-    () => const InvoiceGalleryScreen(),
-    () => const ChatScreen(),
-    () => TransactionListScreen(key: _spendingKey),
-    () => const InsightsScreen(),
-    () => const ProfileScreen(),
+    () => const ChatScreen(), // 0: Chat
+    () => TransactionListScreen(key: _spendingKey), // 1: Spending
+    () => const InsightsScreen(), // 2: Insights
+    () => const MainLedgerScreen(), // 3: Ledger
   ];
 
   late final List<Widget?> _initializedScreens;
@@ -52,9 +52,23 @@ class _MainScreenState extends State<MainScreen> {
       }
     });
 
-    // 👈 When tapping into the Spending tab (index 2), refresh currency and transactions
-    if (index == 2) {
+    // When tapping into Spending tab (now index 1), refresh currency and transactions
+    if (index == 1) {
       _spendingKey.currentState?.loadCurrency();
+      _spendingKey.currentState?.loadTransactions();
+    }
+  }
+
+  Future<void> _openAddTransaction() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const AddTransactionScreen(),
+        fullscreenDialog: true,
+      ),
+    );
+
+    if (result == true) {
       _spendingKey.currentState?.loadTransactions();
     }
   }
@@ -72,43 +86,87 @@ class _MainScreenState extends State<MainScreen> {
         }),
       ),
       bottomNavigationBar: Container(
-        height: 78,
         decoration: BoxDecoration(
           color: colors.card,
           border: Border(top: BorderSide(color: colors.cardLight, width: 1)),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 78,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                // 0: Chat
+                _navItem(
+                  index: 0,
+                  icon: "assets/icons/bottom/chat.svg",
+                  selectedIcon: "assets/icons/bottom/chat_filled.svg",
+                  label: "Chat",
+                ),
+
+                // 1: Spending
+                _navItem(
+                  index: 1,
+                  icon: "assets/icons/bottom/spending.svg",
+                  selectedIcon: "assets/icons/bottom/spending_filled.svg",
+                  label: "Spending",
+                ),
+
+                // Center: Add Button
+                _buildAddButton(colors),
+
+                // 2: Insights
+                _navItem(
+                  index: 2,
+                  icon: "assets/icons/bottom/insights.svg",
+                  selectedIcon: "assets/icons/bottom/insights_filled.svg",
+                  label: "Insights",
+                ),
+
+                // 3: Ledger
+                _navItem(
+                  index: 3,
+                  icon: "assets/icons/bottom/ledger.svg",
+                  selectedIcon: "assets/icons/bottom/ledger_filled.svg",
+                  label: "Ledger",
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAddButton(dynamic colors) {
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: _openAddTransaction,
+      builder: (context, isActive) => SizedBox(
+        width: 55,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _navItem(
-              index: 0,
-              icon: "assets/icons/bottom/invoice.svg",
-              selectedIcon: "assets/icons/bottom/invoice_filled.svg",
-              label: "Invoices",
-            ),
-            _navItem(
-              index: 1,
-              icon: "assets/icons/bottom/chat.svg",
-              selectedIcon: "assets/icons/bottom/chat_filled.svg",
-              label: "Chat",
-            ),
-            _navItem(
-              index: 2,
-              icon: "assets/icons/bottom/spending.svg",
-              selectedIcon: "assets/icons/bottom/spending_filled.svg",
-              label: "Spending",
-            ),
-            _navItem(
-              index: 3,
-              icon: "assets/icons/bottom/insights.svg",
-              selectedIcon: "assets/icons/bottom/insights_filled.svg",
-              label: "Insights",
-            ),
-            _navItem(
-              index: 4,
-              icon: "assets/icons/bottom/profile.svg",
-              selectedIcon: "assets/icons/bottom/profile_filled.svg",
-              label: "Profile",
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeInOut,
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isActive ? colors.heroLight : colors.hero,
+                shape: BoxShape.circle,
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/components/add.svg',
+                width: 40,
+                height: 40,
+                colorFilter: const ColorFilter.mode(
+                  Colors.white,
+                  BlendMode.srcIn,
+                ),
+              ),
             ),
           ],
         ),
@@ -125,10 +183,10 @@ class _MainScreenState extends State<MainScreen> {
     final bool selected = selectedIndex == index;
     final colors = context.colors;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return TactileWrapper(
+      enableHaptics: true,
       onTap: () => _onTabSelected(index),
-      child: SizedBox(
+      builder: (context, isActive) => SizedBox(
         width: 55,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -138,7 +196,9 @@ class _MainScreenState extends State<MainScreen> {
               height: 22,
               width: 22,
               colorFilter: ColorFilter.mode(
-                selected ? colors.textPrimary : colors.textSecondary,
+                (selected || isActive)
+                    ? colors.textPrimary
+                    : colors.textSecondary,
                 BlendMode.srcIn,
               ),
             ),
@@ -148,7 +208,9 @@ class _MainScreenState extends State<MainScreen> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
-                color: selected ? colors.textPrimary : colors.textSecondary,
+                color: (selected || isActive)
+                    ? colors.textPrimary
+                    : colors.textSecondary,
               ),
             ),
           ],

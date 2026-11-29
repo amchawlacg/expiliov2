@@ -39,6 +39,7 @@ import '../widgets/transaction_input_tile.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import '../widgets/custom_exchange_rate_dialog.dart';
+import '../widgets/tactile_wrapper.dart';
 
 class AddTransactionScreen extends StatefulWidget {
   final TransactionModel? transaction;
@@ -71,8 +72,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   String baseCurrencyCode =
       "USD"; // 👈 Stores user's default currency (e.g. INR, USD)
 
-  String? _hoveredToggleTab;
-
   final exchangeRateController = TextEditingController(text: "1.0");
   double exchangeRate = 1.0;
 
@@ -85,35 +84,29 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   final attachmentService = AttachmentService();
   final categoryService = CategoryService();
 
-  String? _hoveredTypeButton;
-  bool _isSaveHovered = false;
-  bool _isBackHovered = false;
-  bool _isDeleteHovered = false;
-
-Future<void> _onCurrencyChanged(String newCurrency) async {
-  setState(() {
-    selectedCurrency = newCurrency;
-  });
-
-  final db = await DatabaseHelper.instance.database;
-  final currencyData = await db.query(
-    'currencies',
-    where: 'code = ?',
-    whereArgs: [newCurrency],
-    limit: 1,
-  );
-
-  final double rate = currencyData.isNotEmpty
-      ? (currencyData.first['rate_to_base'] as num).toDouble()
-      : CurrencyConstants.getDefaultExchangeRate(newCurrency);
-
-  if (mounted) {
+  Future<void> _onCurrencyChanged(String newCurrency) async {
     setState(() {
-      exchangeRateController.text = rate.toString();
+      selectedCurrency = newCurrency;
     });
-  }
-}
 
+    final db = await DatabaseHelper.instance.database;
+    final currencyData = await db.query(
+      'currencies',
+      where: 'code = ?',
+      whereArgs: [newCurrency],
+      limit: 1,
+    );
+
+    final double rate = currencyData.isNotEmpty
+        ? (currencyData.first['rate_to_base'] as num).toDouble()
+        : CurrencyConstants.getDefaultExchangeRate(newCurrency);
+
+    if (mounted) {
+      setState(() {
+        exchangeRateController.text = rate.toString();
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -171,7 +164,8 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
       baseCurrencyCode = code;
       if (widget.transaction == null && widget.draftTransaction == null) {
         selectedCurrency = code;
-        exchangeRateController.text = rate.toString(); // 👈 Populates 1.08 for EUR, not 1.0
+        exchangeRateController.text = rate
+            .toString(); // 👈 Populates 1.08 for EUR, not 1.0
       }
     });
   }
@@ -498,6 +492,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
             pickedPath,
             fileName,
           );
+          final int pdfFileSize = await File(savedPdfPath).length();
 
           // 2. Best-effort Page 1 render (returns file path if successful, null if protected)
           final String? thumbPath = await attachmentService
@@ -510,6 +505,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
             localPath: savedPdfPath,
             localThumbnailPath: thumbPath, // 👈 Real Page 1 thumbnail or null
             fileType: 'application/pdf',
+            fileSize: pdfFileSize,
             isSynced: false,
             isDeleted: false,
             createdAt: now,
@@ -552,7 +548,11 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
             await pickInvoice();
             setState(() {});
           },
-          onDelete: (index) {
+          onDelete: (index) async {
+            final removed = attachments[index];
+            if (removed.id != null) {
+              await attachmentService.deleteAttachment(removed.id!);
+            }
             setState(() {
               attachments.removeAt(index);
               if (attachments.isEmpty) {
@@ -565,7 +565,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
     );
   }
 
-Future<void> saveTransaction() async {
+  Future<void> saveTransaction() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       HapticFeedback.vibrate();
@@ -635,8 +635,8 @@ Future<void> saveTransaction() async {
     final double effectiveRate = (selectedCurrency == "USD")
         ? 1.0
         : ((customRate != null && customRate > 0 && customRate != 1.0)
-            ? customRate
-            : dbRate);
+              ? customRate
+              : dbRate);
 
     // 6. Base amount calculation (ALWAYS anchored to USD)
     final double calculatedBase = amount * effectiveRate;
@@ -671,28 +671,32 @@ Future<void> saveTransaction() async {
           transaction,
           attachmentsToSave,
         );
+        await AttachmentService().recalculateAndPersistStorageUsed();
       } else {
         await DatabaseHelper.instance.insertTransaction(transaction);
       }
     } else {
       await DatabaseHelper.instance.updateTransaction(transaction);
 
+      bool hasNewAttachments = false;
       for (final att in attachmentsToSave) {
         if (att.id == null) {
           final newAttachment = att.copyWith(
             transactionId: widget.transaction!.id,
           );
           await DatabaseHelper.instance.insertAttachment(newAttachment);
+          hasNewAttachments = true;
         }
+      }
+      if (hasNewAttachments) {
+        await AttachmentService().recalculateAndPersistStorageUsed();
       }
     }
 
-    
     SyncService().processSyncQueue();
 
     if (mounted) Navigator.pop(context, true);
   }
-
 
   Future<bool> _onWillPop() async {
     final initial = widget.transaction ?? widget.draftTransaction;
@@ -814,33 +818,31 @@ Future<void> saveTransaction() async {
         body: SafeArea(
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.only(top: 8, bottom: 0),
+            padding: const EdgeInsets.only(top: 14, bottom: 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // 1. Top Buttons (scroll out of view naturally)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Back Button
-                      MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) => setState(() => _isBackHovered = true),
-                        onExit: (_) => setState(() => _isBackHovered = false),
-                        child: GestureDetector(
+                  child: SizedBox(
+                    height: 38,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // Back Button
+                        TactileWrapper(
                           onTap: () async {
                             final shouldPop = await _onWillPop();
                             if (shouldPop && context.mounted) {
                               Navigator.pop(context);
                             }
                           },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
+                          builder: (context, isActive) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: _isBackHovered
+                              color: isActive
                                   ? colors.cardLight
                                   : colors.cardLight.withValues(alpha: 0),
                               borderRadius: BorderRadius.circular(999),
@@ -856,23 +858,17 @@ Future<void> saveTransaction() async {
                             ),
                           ),
                         ),
-                      ),
 
-                      // Trash Button
-                      if (widget.transaction != null)
-                        MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          onEnter: (_) =>
-                              setState(() => _isDeleteHovered = true),
-                          onExit: (_) =>
-                              setState(() => _isDeleteHovered = false),
-                          child: GestureDetector(
+                        // Trash Button
+                        if (widget.transaction != null)
+                          TactileWrapper(
+                            enableHaptics: true,
                             onTap: _confirmDelete,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
+                            builder: (context, isActive) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: _isDeleteHovered
+                                color: isActive
                                     ? colors.redLight
                                     : colors.redLight.withValues(alpha: 0),
                                 borderRadius: BorderRadius.circular(999),
@@ -887,11 +883,11 @@ Future<void> saveTransaction() async {
                                 ),
                               ),
                             ),
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 36, height: 36),
-                    ],
+                          )
+                        else
+                          const SizedBox(width: 36, height: 36),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -1165,46 +1161,23 @@ Future<void> saveTransaction() async {
                   child: Center(
                     child: SizedBox(
                       width: 100,
-                      height:
-                          38, // 👈 Explicitly locks height to match the 38px toggle system
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) => setState(() => _isSaveHovered = true),
-                        onExit: (_) => setState(() => _isSaveHovered = false),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
+                      height: 38,
+                      child: TactileWrapper(
+                        onTap: saveTransaction,
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
                           curve: Curves.easeInOut,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: _isSaveHovered
-                                ? colors.heroLight
-                                : colors.hero,
+                            color: isActive ? colors.heroLight : colors.hero,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              elevation: 0,
-                              shadowColor: Colors.transparent,
-                              backgroundColor: Colors.transparent,
-                              surfaceTintColor: Colors.transparent,
-                              overlayColor: Colors.transparent,
-                              minimumSize: Size
-                                  .zero, // 👈 Removes the default 48px constraint
-                              padding: EdgeInsets
-                                  .zero, // 👈 Ensures clean text centering within 38px
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            onPressed: saveTransaction,
-                            child: const Text(
-                              "Save",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight
-                                    .w600, // 👈 Matches toggle typography weight
-                                fontSize:
-                                    13, // 👈 Matches toggle 13px font size
-                              ),
+                          child: const Text(
+                            "Save",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
                             ),
                           ),
                         ),
@@ -1220,112 +1193,116 @@ Future<void> saveTransaction() async {
     );
   }
 
-  Widget _buildTypeToggle() {
+Widget _buildTypeToggle() {
     final colors = context.colors;
     const types = ["expense", "income", "transfer"];
     final selectedIndex = types.indexOf(transactionType).clamp(0, 2);
 
-    return Center(
-      child: SizedBox(
-        width: 380,
-        height: 38,
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: colors.cardLight.withValues(alpha: 0.8),
-              width: 1.0,
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final tabWidth = constraints.maxWidth / types.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: SizedBox(
+            height: 38,
+            width: double.infinity,
+            child: Container(
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: colors.cardLight.withValues(alpha: 0.8),
+                  width: 1.0,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tabWidth = constraints.maxWidth / types.length;
 
-                return Stack(
-                  children: [
-                    // 1. Sliding Active Purple Pill
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeInOutCubic,
-                      left: selectedIndex * tabWidth,
-                      top: 0,
-                      bottom: 0,
-                      width: tabWidth,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        decoration: BoxDecoration(
-                          color: _hoveredToggleTab == transactionType
-                              ? colors.heroLight
-                              : colors.hero,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-
-                    // 2. Interactive Buttons & Hover Targets
-                    Row(
-                      children: types.map((type) {
-                        final isSelected = transactionType == type;
-                        final isHovered = _hoveredToggleTab == type;
-
-                        // Background color for non-selected items
-                        Color? tabBackground;
-                        if (!isSelected) {
-                          tabBackground = isHovered
-                              ? colors.secondaryLight
-                              : colors
-                                    .secondary; // or Colors.transparent if unhovered has no fill
-                        }
-
-                        return Expanded(
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) =>
-                                setState(() => _hoveredToggleTab = type),
-                            onExit: (_) =>
-                                setState(() => _hoveredToggleTab = null),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                setState(() => transactionType = type);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: tabBackground,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  "${type[0].toUpperCase()}${type.substring(1)}",
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : colors.textPrimary,
-                                  ),
-                                ),
-                              ),
+                    return Stack(
+                      children: [
+                        // 1. Sliding Active Hero Pill
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeInOutCubic,
+                          left: selectedIndex * tabWidth,
+                          top: 0,
+                          bottom: 0,
+                          width: tabWidth,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colors.hero,
+                              borderRadius: BorderRadius.circular(999),
                             ),
                           ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                );
-              },
+                        ),
+
+                        // 2. Interactive Tabs with TactileWrapper
+                        Row(
+                          children: types.map((type) {
+                            final isSelected = transactionType == type;
+
+                            return Expanded(
+                              child: TactileWrapper(
+                                enableHaptics: true,
+                                onTap: () {
+                                  setState(() => transactionType = type);
+                                },
+                                builder: (context, isActive) =>
+                                    AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 150,
+                                      ),
+                                      curve: Curves.easeInOut,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? (isActive
+                                                  ? Colors.white.withValues(
+                                                      alpha: 0.14,
+                                                    )
+                                                  : Colors.transparent)
+                                            : (isActive
+                                                  ? colors.cardLight
+                                                  : colors.card),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: AnimatedDefaultTextStyle(
+                                        duration: const Duration(
+                                          milliseconds: 150,
+                                        ),
+                                        curve: Curves.easeInOut,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : colors.textPrimary,
+                                        ),
+                                        child: Text(
+                                          "${type[0].toUpperCase()}${type.substring(1)}",
+                                        ),
+                                      ),
+                                    ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
   }
-
   void showPicker(
     List<String> items,
     Function(String) selected, {

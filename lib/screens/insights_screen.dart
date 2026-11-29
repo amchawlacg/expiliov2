@@ -14,6 +14,14 @@ import '../database/database_helper.dart';
 
 import '../services/sync_service.dart';
 
+import '../widgets/transaction_card.dart';
+import 'add_transaction_screen.dart'; // optional, for tap-to-edit
+
+import 'package:flutter_svg/flutter_svg.dart';
+
+import 'profile/ProfileScreen.dart';
+import '../widgets/tactile_wrapper.dart';
+
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
 
@@ -37,7 +45,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
   String activeCurrencySymbol = "\$";
   double activeCurrencyRate = 1.0;
 
-  bool _isRangeDropdownHovered = false;
   // Active breakdown tab for the pie chart: "expense" or "income"
   String activeBreakdownTab = "expense";
 
@@ -763,7 +770,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       Center(
                         child: SizedBox(
                           width: 140,
-                          child: GestureDetector(
+                          height: 38,
+                          child: TactileWrapper(
                             onTap: () {
                               final parsedFrom =
                                   parseDate(fromController.text) ?? tempFrom;
@@ -777,20 +785,20 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               });
                               Navigator.pop(ctx);
                             },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            builder: (context, isActive) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              curve: Curves.easeInOut,
+                              alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: colors.hero,
-                                borderRadius: BorderRadius.circular(12),
+                                color: isActive ? colors.heroLight : colors.hero,
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                              child: const Center(
-                                child: Text(
-                                  "Apply",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
+                              child: const Text(
+                                "Apply",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
                                 ),
                               ),
                             ),
@@ -890,15 +898,27 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
           final isCurrentYear = year == DateTime.now().year;
           final shortName = months[monthIndex].substring(0, 3);
+          final shortYear = (year % 100).toString().padLeft(2, '0');
 
           final String displayText;
           if (isSelected) {
             displayText = isCurrentYear
                 ? months[monthIndex]
-                : "${months[monthIndex]} '$year";
+                : "${months[monthIndex]} $shortYear";
           } else {
-            displayText = isCurrentYear ? shortName : "$shortName '$year";
+            displayText = isCurrentYear ? shortName : "$shortName $shortYear";
           }
+
+          final labelWidget = Text(
+            displayText,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: isSelected ? 13 : 10,
+              fontWeight: FontWeight.w500,
+              color: isSelected ? colors.textPrimary : colors.textSecondary,
+            ),
+          );
 
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -912,13 +932,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
               }
             },
             child: Center(
-              child: Text(
-                displayText,
-                style: TextStyle(
-                  fontSize: isSelected ? 13 : 10,
-                  fontWeight: isSelected ? FontWeight.w500 : FontWeight.w500,
-                  color: isSelected ? colors.textPrimary : colors.textSecondary,
-                ),
+              child: OverflowBox(
+                maxWidth: double.infinity,
+                child: isSelected
+                    ? Transform.scale(scale: 1.06, child: labelWidget)
+                    : labelWidget,
               ),
             ),
           );
@@ -926,7 +944,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       ),
     );
   }
-
+  
   Widget _buildHorizontalYears() {
     final colors = context.colors;
 
@@ -1005,104 +1023,93 @@ class _InsightsScreenState extends State<InsightsScreen> {
   }) {
     const types = ["expense", "income"];
     final selectedIndex = types.indexOf(activeType).clamp(0, 1);
-    String? hoveredTab;
 
-    return StatefulBuilder(
-      builder: (context, setToggleState) {
-        return SizedBox(
-          width: width,
-          height: height,
-          child: Container(
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: colors.cardLight.withValues(alpha: 0.8),
-                width: 1.0,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final tabWidth = constraints.maxWidth / types.length;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: colors.cardLight.withValues(alpha: 0.8),
+            width: 1.0,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final tabWidth = constraints.maxWidth / types.length;
 
-                  return Stack(
-                    children: [
-                      // 1. Sliding Active Purple Pill
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeInOutCubic,
-                        left: selectedIndex * tabWidth,
-                        top: 0,
-                        bottom: 0,
-                        width: tabWidth,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            color: hoveredTab == activeType
-                                ? (colors.heroLight ?? colors.hero)
-                                : colors.hero,
-                            borderRadius: BorderRadius.circular(999),
+              return Stack(
+                children: [
+                  // 1. Sliding Active Hero Pill
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOutCubic,
+                    left: selectedIndex * tabWidth,
+                    top: 0,
+                    bottom: 0,
+                    width: tabWidth,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: colors.hero,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+
+                  // 2. Interactive Tabs with TactileWrapper
+                  Row(
+                    children: types.map((type) {
+                      final isSelected = activeType == type;
+
+                      return Expanded(
+                        child: TactileWrapper(
+                          enableHaptics: true,
+                          onTap: () {
+                            if (activeType != type) {
+                              onChanged(type);
+                            }
+                          },
+                          builder: (context, isActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeInOut,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? (isActive
+                                    ? Colors.white.withValues(alpha: 0.14)
+                                    : Colors.transparent)
+                              : (isActive ? colors.cardLight : colors.card),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeInOut,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isSelected
+                                ? Colors.white
+                                : colors.textPrimary,
+                          ),
+                          child: Text(
+                            type == "expense" ? "Expenses" : "Income",
                           ),
                         ),
                       ),
-
-                      // 2. Interactive Buttons & Hover Targets
-                      Row(
-                        children: types.map((type) {
-                          final isSelected = activeType == type;
-                          final isHovered = hoveredTab == type;
-
-                          return Expanded(
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              onEnter: (_) =>
-                                  setToggleState(() => hoveredTab = type),
-                              onExit: (_) =>
-                                  setToggleState(() => hoveredTab = null),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  if (activeType != type) {
-                                    onChanged(type);
-                                  }
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: !isSelected
-                                        ? (isHovered
-                                              ? colors.secondaryLight
-                                              : colors.secondary)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    type == "expense" ? "Expenses" : "Income",
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : colors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -1129,146 +1136,151 @@ class _InsightsScreenState extends State<InsightsScreen> {
           children: [
             const SizedBox(height: 14),
 
-            // Top Date Range Dropdown (Matching TransactionListScreen)
-            Center(
-              child: Builder(
-                builder: (context) {
-                  bool isHovered = false;
-                  return StatefulBuilder(
-                    builder: (context, setHoverState) {
-                      return Builder(
-                        builder: (buttonContext) {
-                          return MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) =>
-                                setHoverState(() => isHovered = true),
-                            onExit: (_) =>
-                                setHoverState(() => isHovered = false),
-                            child: AnimatedContainer(
-                              height: 38,
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeInOut,
-                              decoration: BoxDecoration(
-                                color: isHovered
-                                    ? colors.heroLight
-                                    : colors.hero,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  elevation: 0,
-                                  shadowColor: Colors.transparent,
-                                  backgroundColor: Colors.transparent,
-                                  surfaceTintColor: Colors.transparent,
-                                  minimumSize: Size.zero,
-                                  overlayColor: Colors.transparent,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                  ),
-                                ),
-                                onPressed: () async {
-                                  final renderBox =
-                                      buttonContext.findRenderObject()
-                                          as RenderBox;
-                                  final overlay =
-                                      Navigator.of(
-                                            context,
-                                          ).overlay!.context.findRenderObject()
-                                          as RenderBox;
+            // Top Header Row (Left Settings + Centered Date Dropdown)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Pinned Settings Icon to the Left
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TactileWrapper(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ProfileScreen(),
+                          ),
+                        );
+                      },
+                      builder: (context, isActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? colors.cardLight
+                              : colors.cardLight.withValues(alpha: 0),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/icons/settings.svg',
+                          width: 20,
+                          height: 20,
+                          colorFilter: ColorFilter.mode(
+                            colors.textPrimary,
+                            BlendMode.srcIn,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
-                                  final target = Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  );
+                  // Centered Dropdown Button
+                  Builder(
+                    builder: (buttonContext) {
+                      return TactileWrapper(
+                        enableHaptics: true,
+                        onTap: () async {
+                          final renderBox =
+                              buttonContext.findRenderObject() as RenderBox;
+                          final overlay =
+                              Navigator.of(context).overlay!.context
+                                      .findRenderObject()
+                                  as RenderBox;
 
-                                  final selected = await showMenu<String>(
-                                    context: context,
-                                    color: colors.card,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    position: RelativeRect.fromRect(
-                                      target,
-                                      Offset.zero & overlay.size,
-                                    ),
-                                    items: rangeOptions.map((String value) {
-                                      final isSelected = value == selectedRange;
-                                      return PopupMenuItem<String>(
-                                        value: value,
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(
-                                              value,
-                                              style: TextStyle(
-                                                color: isSelected
-                                                    ? colors.textPrimary
-                                                    : colors.textPrimary,
-                                                fontWeight: isSelected
-                                                    ? FontWeight.w500
-                                                    : FontWeight.w500,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                            if (isSelected)
-                                              Icon(
-                                                Icons.check,
-                                                color: colors.textPrimary,
-                                                size: 18,
-                                              ),
-                                          ],
-                                        ),
-                                      );
-                                    }).toList(),
-                                  );
-
-                                  if (selected == "Custom Date") {
-                                    await _pickCustomRange();
-                                  } else if (selected != null) {
-                                    setState(() {
-                                      selectedRange = selected;
-                                      activeDate = DateTime.now();
-                                      _initControllers();
-                                    });
-                                  }
-                                },
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      selectedRange,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Icon(
-                                      Icons.keyboard_arrow_down,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          final target = Rect.fromPoints(
+                            renderBox.localToGlobal(
+                              Offset.zero,
+                              ancestor: overlay,
+                            ),
+                            renderBox.localToGlobal(
+                              renderBox.size.bottomRight(Offset.zero),
+                              ancestor: overlay,
                             ),
                           );
+
+                          final selected = await showMenu<String>(
+                            context: context,
+                            color: colors.card,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            position: RelativeRect.fromRect(
+                              target,
+                              Offset.zero & overlay.size,
+                            ),
+                            items: rangeOptions.map((String value) {
+                              final isSelected = value == selectedRange;
+                              return PopupMenuItem<String>(
+                                value: value,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      value,
+                                      style: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    if (isSelected)
+                                      Icon(
+                                        Icons.check,
+                                        color: colors.textPrimary,
+                                        size: 18,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          );
+
+                          if (selected == "Custom Date") {
+                            await _pickCustomRange();
+                          } else if (selected != null) {
+                            setState(() {
+                              selectedRange = selected;
+                              activeDate = DateTime.now();
+                              _initControllers();
+                            });
+                          }
                         },
+                        builder: (context, isActive) => AnimatedContainer(
+                          height: 38,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeInOut,
+                          decoration: BoxDecoration(
+                            color: isActive ? colors.heroLight : colors.hero,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                selectedRange,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.keyboard_arrow_down,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ],
+                          ),
+                        ),
                       );
                     },
-                  );
-                },
+                  ),
+                ],
               ),
             ),
 
@@ -1412,12 +1424,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const SizedBox(height: 24),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Column(
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final bool isCompact =
+                                        constraints.maxWidth < 350;
+                                    final titleBlock = Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
@@ -1440,8 +1451,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                           isIncome: !isExpenseVelocity,
                                         ),
                                       ],
-                                    ),
-                                    _buildSlidingToggle(
+                                    );
+                                    final toggle = _buildSlidingToggle(
                                       activeType: activeVelocityTab,
                                       colors: colors,
                                       onChanged: (val) {
@@ -1449,8 +1460,32 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                           () => activeVelocityTab = val,
                                         );
                                       },
-                                    ),
-                                  ],
+                                    );
+
+                                    if (isCompact) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          titleBlock,
+                                          const SizedBox(height: 10),
+                                          toggle,
+                                        ],
+                                      );
+                                    }
+
+                                    return Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Flexible(child: titleBlock),
+                                        const SizedBox(width: 12),
+                                        toggle,
+                                      ],
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 20),
                                 Container(
@@ -1481,34 +1516,24 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           builder: (context, setBreakdownState) {
                             final isExpense = activeBreakdownTab == "expense";
 
-                            // Ensure data and totals are converted to the active currency
-                            final rawData = isExpense ? categories : incomes;
-                            final Map<String, double> currentData = rawData.map(
-                              (k, v) => MapEntry(
-                                k,
-                                activeCurrencyRate > 0
-                                    ? (v / activeCurrencyRate)
-                                    : v,
-                              ),
-                            );
+                            // Categories, incomes, and summary are already converted via _toDisplayAmount
+                            final Map<String, double> currentData = isExpense
+                                ? categories
+                                : incomes;
 
-                            final rawTotal = isExpense
+                            final double currentTotal = isExpense
                                 ? (summary['expense'] ?? 0.0)
                                 : (summary['income'] ?? 0.0);
-                            final double currentTotal = activeCurrencyRate > 0
-                                ? (rawTotal / activeCurrencyRate)
-                                : rawTotal;
 
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const SizedBox(height: 24),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Text(
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final bool isCompact =
+                                        constraints.maxWidth < 350;
+                                    final titleText = Text(
                                       isExpense
                                           ? "Expense Breakdown"
                                           : "Income Breakdown",
@@ -1517,8 +1542,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,
                                       ),
-                                    ),
-                                    _buildSlidingToggle(
+                                    );
+                                    final toggle = _buildSlidingToggle(
                                       activeType: activeBreakdownTab,
                                       colors: colors,
                                       onChanged: (val) {
@@ -1526,8 +1551,32 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                           () => activeBreakdownTab = val,
                                         );
                                       },
-                                    ),
-                                  ],
+                                    );
+
+                                    if (isCompact) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          titleText,
+                                          const SizedBox(height: 10),
+                                          toggle,
+                                        ],
+                                      );
+                                    }
+
+                                    return Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Flexible(child: titleText),
+                                        const SizedBox(width: 12),
+                                        toggle,
+                                      ],
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 20),
                                 Container(
@@ -1583,15 +1632,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          //const SizedBox(height: 8),
+                          const SizedBox(height: 12),
                           Container(
                             decoration: BoxDecoration(
                               color: colors.card,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                             child: ListView.separated(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
+                              padding: EdgeInsets.zero,
                               itemCount: topSpends.length,
                               separatorBuilder: (_, __) => Divider(
                                 height: 1,
@@ -1602,50 +1652,32 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               ),
                               itemBuilder: (context, i) {
                                 final t = topSpends[i];
-                                final displayTitle =
-                                    (t.merchant != null &&
-                                        t.merchant!.trim().isNotEmpty)
-                                    ? t.merchant!.trim()
-                                    : (t.note != null &&
-                                          t.note!.trim().isNotEmpty)
-                                    ? t.note!.trim()
-                                    : (t.category != null &&
-                                          t.category!.trim().isNotEmpty)
-                                    ? t.category!.trim()
-                                    : "Expense";
-
-                                return ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 8.0,
-                                  ),
-                                  title: Text(
-                                    displayTitle,
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    _formatDate(t.date),
-                                    style: TextStyle(
-                                      color: colors.textSecondary,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  trailing: Text(
-                                    "-$activeCurrencySymbol${_toDisplayAmount(t).toStringAsFixed(2)}",
-                                    style: TextStyle(
-                                      color: colors.expense,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                  ),
+                                return TransactionCard(
+                                  transaction: t,
+                                  baseCurrency: activeCurrencyCode,
+                                  currencyRate: activeCurrencyRate,
+                                  onTap: () async {
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            AddTransactionScreen(
+                                              transaction: t,
+                                            ),
+                                      ),
+                                    );
+                                    loadTransactions();
+                                  },
+                                  onDelete: () async {
+                                    await transactionService.deleteTransaction(
+                                      t.id!,
+                                    );
+                                    loadTransactions();
+                                  },
                                 );
                               },
                             ),
                           ),
-                          //const SizedBox(height: 24),
                         ],
 
                         // SECTION 5: PROFILE BREAKDOWN

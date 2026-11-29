@@ -1,7 +1,11 @@
 import 'dart:io' show Platform;
+import 'package:expilio_v2/constants/app_colors.dart';
+import 'package:expilio_v2/screens/main_screen.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../services/sync_service.dart';
+import '../widgets/tactile_wrapper.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -13,10 +17,6 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final AuthService _authService = AuthService();
   bool _isLoading = false;
-
-  // Track hover states for smooth color transitions
-  bool _isGoogleHovered = false;
-  bool _isAppleHovered = false;
 
   // Hover colors: red for Google, green for Apple
   static const Color googleHoverColor = Color(0xffF1F3F5);
@@ -32,12 +32,17 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _handleGoogleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      await _authService.signInWithGoogle();
+      final result = await _authService.signInWithGoogle();
+      if (!mounted || result == null) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MainScreen()),
+        (route) => false,
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Google Sign-In failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Google Sign-In failed: $e')));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -47,12 +52,17 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _handleAppleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      await _authService.signInWithApple();
+      final result = await _authService.signInWithApple();
+      if (!mounted || result == null) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MainScreen()),
+        (route) => false,
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Apple Sign-In failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Apple Sign-In failed: $e')));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -64,7 +74,7 @@ class _AuthScreenState extends State<AuthScreen> {
     final showApple = !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
     return Scaffold(
-      backgroundColor: backgroundLight,
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -73,140 +83,201 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
 
-                  // Center Logo
-                  Hero(
-                    tag: 'auth_logo',
-                    child: Image.asset(
-                      'assets/icons/logo.png',
-                      height: 250,
-                      fit: BoxFit.contain,
+                  // Refined Title
+                  const Text(
+                    'Welcome to Expillio',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                      color: textDark,
                     ),
                   ),
 
                   const SizedBox(height: 28),
 
-                  // Description line
-                  const Text(
-                    'Sign in to track spending, manage monthly budgets, and save smarter across all your devices.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      height: 1.5,
-                      color: textMuted,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-
-                  const SizedBox(height: 48),
-
-                  // Action Buttons or Loading Spinner
-                  if (_isLoading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24.0),
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(accentPeriwinkle),
-                      ),
-                    )
-                  else ...[
-                    // Google Sign-In
-                    MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      onEnter: (_) => setState(() => _isGoogleHovered = true),
-                      onExit: (_) => setState(() => _isGoogleHovered = false),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _handleGoogleSignIn,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: _isGoogleHovered ? googleHoverColor : Colors.white,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: _isGoogleHovered ? googleHoverColor : borderGrey,
-                              width: 1.2,
-                            ),
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 10.0),
-                                  child: Image.asset(
-                                    'assets/icons/google.png',
-                                    height: 22,
-                                    width: 22,
-                                  ),
-                                ),
-                              ),
-                              const Text(
-                                'Sign in with Google',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: 0.2,
-                                  color: textDark,
-                                ),
-                              ),
-                            ],
-                          ),
+                  // Compact Logo + Better-Proportioned Description Row
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Hero(
+                        tag: 'auth_logo',
+                        child: Image.asset(
+                          'assets/icons/logo2.png',
+                          width: 84,
+                          fit: BoxFit.contain,
                         ),
                       ),
-                    ),
-
-                    // Apple Sign-In
-                    if (showApple) ...[
-                      const SizedBox(height: 14),
-                      MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        onEnter: (_) => setState(() => _isAppleHovered = true),
-                        onExit: (_) => setState(() => _isAppleHovered = false),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _handleAppleSignIn,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: _isAppleHovered ? appleHoverColor : Colors.black,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(left: 10.0),
-                                    child: Image.asset(
-                                      'assets/icons/apple.png',
-                                      height: 22,
-                                      width: 22,
-                                      color: Colors.white,
-                                      colorBlendMode: BlendMode.srcIn,
-                                    ),
-                                  ),
-                                ),
-                                const Text(
-                                  'Sign in with Apple',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: 0.2,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
+                      const SizedBox(width: 16),
+                      const Expanded(
+                        child: Text(
+                          'Sign in to back up your expenses, split bills with friends, and sync seamlessly across all your devices.',
+                          textAlign: TextAlign.left,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.45,
+                            color: textMuted,
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                       ),
                     ],
-                  ],
+                  ),
+
+                  const SizedBox(height: 44),
+
+                  // Action Buttons or Horizontal Loading Bar
+                  ValueListenableBuilder<bool>(
+                    valueListenable: SyncService.isInitialHydrating,
+                    builder: (context, isHydrating, _) {
+                      final showProgress =
+                          _isLoading ||
+                          isHydrating ||
+                          AuthService.isPostSignInRunning.value;
+
+                      if (showProgress) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 28.0,
+                            horizontal: 24.0,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  minHeight: 6,
+                                  backgroundColor: accentPeriwinkle.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                        accentPeriwinkle,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Restoring your workspace...',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: textMuted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Google Sign-In
+                          TactileWrapper(
+                            enableHaptics: true,
+                            onTap: _handleGoogleSignIn,
+                            builder: (context, isActive) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? googleHoverColor
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: isActive
+                                      ? googleHoverColor
+                                      : borderGrey,
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 10.0,
+                                      ),
+                                      child: Image.asset(
+                                        'assets/icons/google.png',
+                                        height: 22,
+                                        width: 22,
+                                      ),
+                                    ),
+                                  ),
+                                  const Text(
+                                    'Sign in with Google',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.2,
+                                      color: textDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          // Apple Sign-In
+                          if (showApple) ...[
+                            const SizedBox(height: 14),
+                            TactileWrapper(
+                              enableHaptics: true,
+                              onTap: _handleAppleSignIn,
+                              builder: (context, isActive) => AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? appleHoverColor
+                                      : Colors.black,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 10.0,
+                                        ),
+                                        child: Image.asset(
+                                          'assets/icons/apple.png',
+                                          height: 22,
+                                          width: 22,
+                                          color: Colors.white,
+                                          colorBlendMode: BlendMode.srcIn,
+                                        ),
+                                      ),
+                                    ),
+                                    const Text(
+                                      'Sign in with Apple',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: 0.2,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+
                   const SizedBox(height: 24),
                 ],
               ),

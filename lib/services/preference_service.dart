@@ -16,6 +16,8 @@ class PreferencesService {
 
   static const String _keyLastSyncedAt = 'last_synced_at';
 
+  static const String _keyInitialHydrationComplete = 'initial_hydration_complete';
+
   /// Converts a theme string representation to Flutter's ThemeMode enum.
   static ThemeMode stringToThemeMode(String theme) {
     switch (theme) {
@@ -146,4 +148,17 @@ static Future<String> getBaseCurrencySymbol() async {
   // Fallback: If only a 3-letter code was saved like "USD", return that with a space
   return base.split(' ').first;
 }
+
+static Future<bool> isInitialHydrationComplete() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyInitialHydrationComplete) ?? false;
+  }
+
+  static Future<void> setInitialHydrationComplete(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyInitialHydrationComplete, value);
+  }
+
+
+
 }

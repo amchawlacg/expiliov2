@@ -1,5 +1,6 @@
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, Process;
 import 'dart:ui' show PointerDeviceKind;
+import 'package:expilio_v2/services/auth_service.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -17,6 +18,13 @@ import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'services/preference_service.dart';
 import 'services/sync_service.dart';
+import 'services/fcm_service.dart';
+import 'services/notification_service.dart';
+import 'services/subscription_service.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+// App Lock Gate import
+import 'widgets/app_lock_gate.dart';
 
 /// -------------------------------------------------------------
 /// DEV TESTING HELPER:
@@ -24,6 +32,17 @@ import 'services/sync_service.dart';
 /// -------------------------------------------------------------
 Future<void> devResetAllAppData() async {
   debugPrint('🧹 [DEV RESET] Starting full app wipe...');
+
+  // Reset macOS hardware permissions via tccutil (macOS only)
+  if (!kIsWeb && Platform.isMacOS) {
+    try {
+      // Wipes the camera permission record for this bundle ID
+      final result = await Process.run('tccutil', ['reset', 'Camera', 'com.example.expilioV2']);
+      debugPrint('📸 [DEV RESET] macOS camera permission reset: ${result.stdout}');
+    } catch (e) {
+      debugPrint('⚠️ [DEV RESET] Could not reset macOS permission via tccutil: $e');
+    }
+  }
 
   try {
     await SyncService().stopAndReset();
@@ -43,6 +62,7 @@ Future<void> devResetAllAppData() async {
 
   try {
     await PreferencesService.saveLastSyncedAt(0);
+    await PreferencesService.setInitialHydrationComplete(false);
   } catch (_) {}
 
   try {
@@ -60,6 +80,35 @@ void main() async {
   await PreferencesService.initTheme();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
+  // -------------------------------------------------------------
+  // 💳 REVENUECAT SUBSCRIPTIONS INIT (iOS & Android only)
+  // -------------------------------------------------------------
+  if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+    try {
+      await SubscriptionService.instance.init(
+        firebaseUid: FirebaseAuth.instance.currentUser?.uid,
+      );
+    } catch (e) {
+      debugPrint('⚠️ [SUBSCRIPTIONS] RevenueCat init error: $e');
+    }
+  }
+
+  // -------------------------------------------------------------
+  // 🔔 FCM SETUP: Background Handler & Auth State Listener
+  // -------------------------------------------------------------
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  FcmService().initializeForegroundListeners();
+
+  FirebaseAuth.instance.authStateChanges().listen((User? user) {
+    if (user != null) {
+      FcmService().registerDeviceToken(user.uid);
+      if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+        SubscriptionService.instance.logInUser(user.uid);
+      }
+    }
+  });
+
   if (kIsWeb) {
     databaseFactory = databaseFactoryFfiWeb;
   } else {
@@ -76,18 +125,38 @@ void main() async {
 
   await DatabaseHelper.instance.database;
 
+  // ⚠️ DEV ONLY: Clear stuck queue items once
+  // await DatabaseHelper.instance.clearSyncQueue();
+
   final syncService = SyncService();
   if (!kIsWeb) {
     syncService.initializeAutoSync();
   }
 
+  // -------------------------------------------------------------
+  // ⏰ SAFE LOCAL NOTIFICATIONS INIT (Non-fatal, Non-blocking)
+  // -------------------------------------------------------------
   try {
-    await syncService.processSyncQueue();
-  } catch (e) {
-    debugPrint('Initial sync skipped/failed: $e');
+    await NotificationService.instance.initialize();
+  } catch (e, stack) {
+    debugPrint('⚠️ [NOTIFICATIONS] Initialization error caught safely: $e\n$stack');
   }
 
+  // 1. Launch the UI immediately
   runApp(const MyApp());
+
+  // 2. Perform background bootstrap AFTER the app is visible
+  final currentUser = FirebaseAuth.instance.currentUser;
+  if (currentUser != null) {
+    Future.microtask(() async {
+      try {
+        await syncService.bootstrapUserSessionIfEmpty(currentUser.uid);
+        await syncService.processSyncQueue();
+      } catch (e) {
+        debugPrint('⚠️ [SYNC] Background sync error: $e');
+      }
+    });
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -130,22 +199,38 @@ class MyApp extends StatelessWidget {
             splashFactory: NoSplash.splashFactory,
             extensions: const [AppColorScheme.dark],
           ),
-          home: StreamBuilder<User?>(
-            stream: FirebaseAuth.instance.authStateChanges(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Scaffold(
-                  body: SizedBox.shrink(),
-                );
-              }
+          builder: (context, child) {
+            return AppLockGate(
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: ValueListenableBuilder<bool>(
+            valueListenable: AuthService.isPostSignInRunning,
+            builder: (context, isPostSignIn, _) {
+              return ValueListenableBuilder<bool>(
+                valueListenable: SyncService.isInitialHydrating,
+                builder: (context, isHydrating, _) {
+                  return StreamBuilder<User?>(
+                    stream: FirebaseAuth.instance.authStateChanges(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Scaffold(
+                          body: Center(child: CircularProgressIndicator()),
+                        );
+                      }
 
-              // If signed in, render MainScreen directly
-              if (snapshot.hasData && snapshot.data != null) {
-                return const MainScreen();
-              }
+                      if (snapshot.hasData && snapshot.data != null) {
+                        if (isPostSignIn || isHydrating) {
+                          return const AuthScreen();
+                        }
+                        return const MainScreen();
+                      }
 
-              // Otherwise, render AuthScreen
-              return const AuthScreen();
+                      return const AuthScreen();
+                    },
+                  );
+                },
+              );
             },
           ),
         );

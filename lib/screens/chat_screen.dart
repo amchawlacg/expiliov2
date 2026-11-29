@@ -12,10 +12,25 @@ import '../widgets/typing_indicator.dart';
 import '../widgets/app_alert_dialog.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import 'package:file_picker/file_picker.dart';
 import '../models/attachment.dart';
-import '../services/attachment_service.dart';
-import '../widgets/attachment_thumbnail_view.dart';
+
+import '../widgets/charts/app_pie_chart.dart';
+import '../widgets/charts/app_bar_chart.dart';
+import '../widgets/charts/app_line_chart.dart';
+import '../models/spending_query_models.dart';
+
+import '../services/export_service.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:open_filex/open_filex.dart';
+
+import 'package:expilio_v2/widgets/chat_input_bar.dart';
+
+import 'profile/ProfileScreen.dart';
+import 'dart:io';
+
+import '../services/ai_credit_service.dart';
+import '../widgets/app_snackbar.dart';
+import '../widgets/tactile_wrapper.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -32,23 +47,22 @@ class _ChatScreenState extends State<ChatScreen> {
   // Tracks message indices whose transaction card lists are fully expanded
   final Set<int> _expandedTransactionGroups = {};
 
-  final AttachmentService _attachmentService = AttachmentService();
-  AttachmentModel? _pendingAttachment;
-
   List<MessageModel> messages = [];
   bool isSending = false;
-  bool _isSendHovered = false;
-  bool _isAttachHovered = false; // 👈 Add this line
-  bool _isCloseHovered = false;
-
+  
   // Tracks message indices that have been manually expanded
   final Set<int> _expandedIndices = {};
+  bool _showStarterPrompts = false;
+  bool _isDismissingPills = false; // 👈 Add this line
 
   final List<String> _suggestedPrompts = [
     "What did I spend this month?",
     "How much did I spend on food?",
     "Log 15 on lunch today",
     "Show recent transactions",
+    "Export this month's transactions", // 👈 Add this
+    "Export all business expenses", // 👈 Add this
+    "Compare personal vs business spending this month",
     "Clear chat", // Added clear action
   ];
 
@@ -67,6 +81,8 @@ class _ChatScreenState extends State<ChatScreen> {
           messages.clear();
           _expandedIndices.clear();
           _expandedTransactionGroups.clear();
+          _showStarterPrompts = false;
+          _isDismissingPills = false; // 👈 Add this line
         });
       }
     } catch (e) {
@@ -74,121 +90,82 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _pickAttachment() async {
-    if (isSending) return;
-
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
-        allowMultiple: false,
-      );
-
-      if (result == null || result.files.isEmpty) return;
-
-      final file = result.files.first;
-      if (file.path == null) return;
-
-      final String pickedPath = file.path!;
-      final String fileName = file.name;
-      final String ext = pickedPath.split('.').last.toLowerCase();
-      final bool isPdf = ext == 'pdf';
-
-      AttachmentModel model;
-
-      if (isPdf) {
-        final String savedPdfPath = await _attachmentService.copyToAppStorage(
-          pickedPath,
-          fileName,
-        );
-        final String? thumbPath = await _attachmentService
-            .generatePdfThumbnailBestEffort(savedPdfPath, fileName);
-
-        final now = DateTime.now();
-        model = AttachmentModel(
-          fileName: fileName,
-          localPath: savedPdfPath,
-          localThumbnailPath: thumbPath,
-          fileType: 'application/pdf',
-          isSynced: false,
-          isDeleted: false,
-          createdAt: now,
-          updatedAt: now,
-        );
-      } else {
-        model = await _attachmentService.processPickedFilePath(pickedPath);
-      }
-
-      if (mounted) {
-        setState(() {
-          _pendingAttachment = model;
-          _isAttachHovered = false;
-        });
-      }
-    } catch (e) {
-      debugPrint("Error picking attachment in chat: $e");
-    }
-  }
-
-  void _onPromptTap(String prompt) {
-    if (isSending) return;
+  void _onPromptTap(String prompt) async {
+    if (isSending || _isDismissingPills) return;
 
     if (prompt == "Clear chat") {
       _confirmClearChat();
       return;
     }
 
-    // Set text in controller and submit
-    messageController.text = prompt;
-    sendMessage();
+    // 1. Fade out the pills
+    setState(() {
+      _isDismissingPills = true;
+    });
+
+    // 2. Wait for the 200ms fade animation to finish
+    await Future.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+
+    // 3. Reset flag and dispatch the message
+    setState(() {
+      _isDismissingPills = false;
+    });
+
+    sendMessage(overrideText: prompt);
   }
 
-  Widget _buildPromptPill(String prompt, {bool isInline = false}) {
+Widget _buildPromptPill(String prompt, {bool isInline = false}) {
     final isClear = prompt == "Clear chat";
+    final borderColor = isClear
+        ? context.colors.redLight
+        : context.colors.cardLight;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: context.colors.card,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isClear
-                ? Colors.red.withOpacity(0.2)
-                : Colors.black.withOpacity(0.08),
-            width: 1,
+      child: TactileWrapper(
+        enableHaptics: true,
+        onTap: () => _onPromptTap(prompt),
+        builder: (context, isActive) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isActive ? borderColor : context.colors.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: borderColor,
+              width: 1,
+            ),
           ),
-        ),
-        child: InkWell(
-          onTap: () => _onPromptTap(prompt),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
+          child: Row(
+            children: [
+              SvgPicture.asset(
+                isClear
+                    ? 'assets/icons/components/trash.svg'
+                    : 'assets/icons/components/direct-right.svg',
+                width: 15,
+                height: 15,
+                colorFilter: ColorFilter.mode(
                   isClear
-                      ? Icons.delete_outline_rounded
-                      : Icons.north_east_rounded,
-                  size: 15,
-                  color: isClear
-                      ? Colors.redAccent
+                      ? context.colors.red
                       : context.colors.textSecondary,
+                  BlendMode.srcIn,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    prompt,
-                    style: TextStyle(
-                      color: isClear
-                          ? Colors.redAccent
-                          : context.colors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: isClear ? FontWeight.w500 : FontWeight.normal,
-                    ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  prompt,
+                  style: TextStyle(
+                    color: isClear
+                        ? context.colors.red
+                        : context.colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: isClear ? FontWeight.w500 : FontWeight.normal,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -198,11 +175,11 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _shouldShowPills {
     if (messages.isEmpty) return true;
 
-    // Show pills if the latest message is the local greeting response
     final lastMessage = messages.last;
     if (lastMessage.role != "user") {
       final text = lastMessage.message.toLowerCase();
-      return text.contains("how can i help you manage your finances today");
+      return text.contains("manage your finances today") ||
+          text.contains("how can i help you");
     }
 
     return false;
@@ -244,13 +221,16 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<List<TransactionModel>> _fetchTransactionsByIds(List<int> ids) async {
+  Future<List<TransactionModel>> _fetchTransactionsByIds(
+    List<dynamic> ids,
+  ) async {
     if (ids.isEmpty) return [];
     final db = await DatabaseHelper.instance.database;
     final placeholders = List.filled(ids.length, '?').join(',');
+    final stringIds = ids.map((id) => id.toString()).toList();
     final rows = await db.rawQuery(
       'SELECT * FROM transactions WHERE id IN ($placeholders) ORDER BY date DESC',
-      ids,
+      stringIds,
     );
     return rows.map((r) => TransactionModel.fromMap(r)).toList();
   }
@@ -286,31 +266,37 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> sendMessage({MessageModel? retryMessage}) async {
+Future<void> sendMessage({
+    MessageModel? retryMessage,
+    String? overrideText,
+    AttachmentModel? attachment,
+  }) async {
     if (isSending) return;
 
     String text = retryMessage != null
         ? retryMessage.message
-        : messageController.text.trim();
-    final attachmentToForward = _pendingAttachment;
+        : (overrideText ?? messageController.text).trim();
 
     // Allow dispatch if there is text OR an attachment
-    if (text.isEmpty && attachmentToForward == null) return;
-    if (text.isEmpty && attachmentToForward != null) {
+    if (text.isEmpty && attachment == null) return;
+    if (text.isEmpty && attachment != null) {
       text = "Scan receipt";
     }
 
+    // 1. Instantiate the user message so it is in scope
+    final userMessage =
+        retryMessage ??
+        MessageModel(
+          role: "user",
+          message: text,
+          createdAt: DateTime.now(),
+          status: 'sent',
+        );
+
     if (retryMessage == null) {
       messageController.clear();
-      final userMessage = MessageModel(
-        role: "user",
-        message: text,
-        createdAt: DateTime.now(),
-        status: 'sent',
-      );
       setState(() {
         messages.add(userMessage);
-        _pendingAttachment = null;
       });
       _scrollToBottom();
     } else {
@@ -331,6 +317,16 @@ class _ChatScreenState extends State<ChatScreen> {
     final isGreeting = clean == "hi" || clean == "hello" || clean == "hey";
 
     if (isGreeting) {
+      if (retryMessage == null) {
+        final insertedUserId = await DatabaseHelper.instance.insertMessage(
+          userMessage,
+        );
+        final idx = messages.indexOf(userMessage);
+        if (idx != -1) {
+          messages[idx] = userMessage.copyWith(id: insertedUserId);
+        }
+      }
+
       await Future.delayed(const Duration(milliseconds: 250));
       if (mounted) {
         final botGreeting = MessageModel(
@@ -339,9 +335,13 @@ class _ChatScreenState extends State<ChatScreen> {
           createdAt: DateTime.now(),
           status: 'sent',
         );
-        await DatabaseHelper.instance.insertMessage(botGreeting);
+
+        final insertedBotId = await DatabaseHelper.instance.insertMessage(
+          botGreeting,
+        );
+
         setState(() {
-          messages.add(botGreeting);
+          messages.add(botGreeting.copyWith(id: insertedBotId));
           isSending = false;
         });
         _scrollToBottom();
@@ -353,7 +353,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final result = await chatService.sendMessage(
         text,
         existingFailedMessageId: retryMessage?.id,
-        attachment: attachmentToForward,
+        attachment: attachment,
       );
 
       final freshMessages = await chatService.getMessages();
@@ -373,9 +373,7 @@ class _ChatScreenState extends State<ChatScreen> {
           MaterialPageRoute(
             builder: (_) => AddTransactionScreen(
               draftTransaction: result!.draftTransaction,
-              initialAttachments: attachmentToForward != null
-                  ? [attachmentToForward]
-                  : null,
+              initialAttachments: attachment != null ? [attachment] : null,
             ),
           ),
         );
@@ -393,14 +391,19 @@ class _ChatScreenState extends State<ChatScreen> {
           await loadMessages();
         }
       }
+    } on InsufficientAiCreditsException catch (e) {
+      await loadMessages();
+      if (mounted) {
+        if (retryMessage == null) {
+          messageController.text = text;
+        }
+        context.showSnackBar(
+          e.message,
+          type: SnackBarType.error,
+        );
+      }
     } catch (e) {
       debugPrint("Error sending message: $e");
-      if (mounted && attachmentToForward != null) {
-        // Restore attachment so it's not lost on error
-        setState(() {
-          _pendingAttachment = attachmentToForward;
-        });
-      }
       await loadMessages();
     } finally {
       if (mounted) {
@@ -420,431 +423,566 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             // Message List / Starter Prompts
             Expanded(
-              child: messages.isEmpty
-                  ? Center(
-                      child: SingleChildScrollView(
-                        // MATCHES THE BOT MESSAGE LEFT MARGIN OF 12
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 16,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 720),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Center(
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: context.colors.card,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.black.withOpacity(0.08),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        Icons.auto_awesome_rounded,
-                                        color: context.colors.primary,
-                                        size: 28,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      "How can I help you today?",
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: context.colors.textPrimary,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      "Choose a prompt below or type your question",
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: context.colors.textSecondary,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 28),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 420,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: _currentPrompts
-                                      .map((prompt) => _buildPromptPill(prompt))
-                                      .toList(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  : ShaderMask(
-                      shaderCallback: (Rect bounds) {
-                        return const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Colors.transparent,
-                          ],
-                          stops: [0.0, 0.92, 1.0],
-                        ).createShader(bounds);
-                      },
-                      blendMode: BlendMode.dstIn,
-                      child: ListView.builder(
-                        controller: scrollController,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.only(top: 8, bottom: 12),
-                        itemCount:
-                            messages.length +
-                            (_shouldShowPills ? 1 : 0) +
-                            (isSending ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          // 1. Inline typing indicator directly below the user bubble
-                          if (isSending && index == messages.length) {
-                            return Padding(
-                              padding: const EdgeInsets.only(
-                                left: 16,
-                                top: 8,
-                                bottom: 8,
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: TypingIndicator(
-                                  color: context.colors.textSecondary,
-                                  dotSize: 6.0,
-                                ),
-                              ),
-                            );
-                          }
-
-                          // 2. Render inline vertical pills below the local "hi" greeting
-                          final pillsIndex =
-                              messages.length + (isSending ? 1 : 0);
-                          if (_shouldShowPills && index == pillsIndex) {
-                            return Padding(
-                              padding: const EdgeInsets.only(
-                                left: 12,
-                                top: 8,
-                                bottom: 12,
-                                right: 64,
-                              ),
+              child: Stack(
+                children: [
+                  messages.isEmpty
+                      ? Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.only(
+                              left: 12,
+                              right: 12,
+                              top: 60,
+                              bottom: 16,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 720),
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: _currentPrompts
-                                    .map(
-                                      (prompt) => _buildPromptPill(
-                                        prompt,
-                                        isInline: true,
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                            );
-                          }
-
-                          // 🛡️ Safe guard against index out of range
-                          if (index >= messages.length) {
-                            return const SizedBox.shrink();
-                          }
-
-                          final message = messages[index];
-                          final isUser = message.role == "user";
-                          final isFailed = message.status == 'failed';
-                          final isLastMessage = index == messages.length - 1;
-                          final isExpanded = _expandedIndices.contains(index);
-
-                          return Column(
-                            crossAxisAlignment: isUser
-                                ? CrossAxisAlignment.end
-                                : CrossAxisAlignment.start,
-                            children: [
-                              Align(
-                                alignment: isUser
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    if (!isUser) {
-                                      return Container(
-                                        margin: const EdgeInsets.only(
-                                          top: 4,
-                                          bottom: 4,
-                                          left: 16,
-                                          right: 16,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 8,
-                                        ),
-                                        child: Text(
-                                          message.message,
-                                          strutStyle: const StrutStyle(
-                                            fontSize: 15,
-                                            height: 1.35,
-                                            forceStrutHeight: true,
-                                          ),
-                                          style: TextStyle(
-                                            color: context
-                                                .colors
-                                                .chatBubbleBotText,
-                                            fontSize: 15,
-                                            height: 1.35,
-                                          ),
-                                        ),
-                                      );
-                                    }
-
-                                    final double maxBubbleWidth =
-                                        (constraints.maxWidth - 76).clamp(
-                                          0.0,
-                                          double.infinity,
-                                        );
-                                    final double contentWidth =
-                                        (maxBubbleWidth - 32).clamp(
-                                          0.0,
-                                          double.infinity,
-                                        );
-
-                                    final textStyle = TextStyle(
-                                      color: context.colors.chatBubbleUserText,
-                                      fontSize: 15,
-                                      height: 1.35,
-                                    );
-
-                                    final textPainter = TextPainter(
-                                      text: TextSpan(
-                                        text: message.message,
-                                        style: textStyle,
-                                      ),
-                                      textDirection: TextDirection.ltr,
-                                      maxLines: 3,
-                                    )..layout(maxWidth: contentWidth);
-
-                                    final bool exceedsThreeLines =
-                                        textPainter.didExceedMaxLines;
-
-                                    return Container(
-                                      margin: const EdgeInsets.only(
-                                        top: 4,
-                                        bottom: 4,
-                                        left: 64,
-                                        right: 12,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: context.colors.chatBubbleUser,
-                                        borderRadius: const BorderRadius.only(
-                                          topLeft: Radius.circular(22),
-                                          bottomLeft: Radius.circular(22),
-                                          bottomRight: Radius.circular(22),
-                                          topRight: Radius.zero,
-                                        ),
-                                      ),
-                                      child: IntrinsicWidth(
-                                        child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 16,
-                                                    vertical: 12,
-                                                  ),
-                                              child: AnimatedSize(
-                                                duration: const Duration(
-                                                  milliseconds: 200,
-                                                ),
-                                                curve: Curves.easeInOut,
-                                                alignment: Alignment.topLeft,
-                                                child: Text(
-                                                  message.message,
-                                                  strutStyle: const StrutStyle(
-                                                    fontSize: 15,
-                                                    height: 1.35,
-                                                    forceStrutHeight: true,
-                                                  ),
-                                                  style: textStyle,
-                                                  maxLines:
-                                                      (!exceedsThreeLines ||
-                                                          isExpanded)
-                                                      ? null
-                                                      : 3,
-                                                  overflow:
-                                                      (!exceedsThreeLines ||
-                                                          isExpanded)
-                                                      ? TextOverflow.visible
-                                                      : TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                            ),
-                                            if (exceedsThreeLines)
-                                              Positioned(
-                                                bottom: 8,
-                                                right: 8,
-                                                child: MouseRegion(
-                                                  cursor:
-                                                      SystemMouseCursors.click,
-                                                  child: GestureDetector(
-                                                    behavior:
-                                                        HitTestBehavior.opaque,
-                                                    onTap: () {
-                                                      setState(() {
-                                                        if (isExpanded) {
-                                                          _expandedIndices
-                                                              .remove(index);
-                                                        } else {
-                                                          _expandedIndices.add(
-                                                            index,
-                                                          );
-                                                        }
-                                                      });
-                                                    },
-                                                    child: Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 8,
-                                                            vertical: 2,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.white,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              12,
-                                                            ),
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: Colors.black
-                                                                .withOpacity(
-                                                                  0.12,
-                                                                ),
-                                                            blurRadius: 4,
-                                                            offset:
-                                                                const Offset(
-                                                                  0,
-                                                                  1,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child: Icon(
-                                                        isExpanded
-                                                            ? Icons
-                                                                  .keyboard_arrow_up_rounded
-                                                            : Icons
-                                                                  .keyboard_arrow_down_rounded,
-                                                        size: 14,
-                                                        color: context
-                                                            .colors
-                                                            .chatBubbleUser,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-
-                              // Permanent "Not delivered" badge on any failed user message
-                              if (isUser && isFailed)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    right: 14,
-                                    top: 2,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Center(
+                                    child: Column(
                                       children: [
-                                        Icon(
-                                          Icons.error_outline_rounded,
-                                          size: 13,
-                                          color: Colors.redAccent.withOpacity(
-                                            0.85,
+                                        Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: context.colors.card,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.black.withOpacity(
+                                                0.08,
+                                              ),
+                                              width: 1,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Icons.auto_awesome_rounded,
+                                            color: context.colors.primary,
+                                            size: 28,
                                           ),
                                         ),
-                                        const SizedBox(width: 4),
+                                        const SizedBox(height: 14),
                                         Text(
-                                          "Not delivered",
+                                          "How can I help you today?",
+                                          textAlign: TextAlign.center,
                                           style: TextStyle(
-                                            color: Colors.redAccent.withOpacity(
-                                              0.85,
-                                            ),
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
+                                            color: context.colors.textPrimary,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          "Choose a prompt below or type your question",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: context.colors.textSecondary,
+                                            fontSize: 13,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                ),
-
-                              // Retry pill: ONLY rendered if the failed message is still the last message
-                              if (isUser &&
-                                  isLastMessage &&
-                                  isFailed &&
-                                  !isSending)
-                                Padding(
+                                  const SizedBox(height: 24),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 420,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        AnimatedCrossFade(
+                                          duration: const Duration(
+                                            milliseconds: 320,
+                                          ),
+                                          firstCurve: Curves.easeOutCubic,
+                                          secondCurve: Curves.easeInCubic,
+                                          sizeCurve: Curves.easeInOutCubic,
+                                          crossFadeState: _showStarterPrompts
+                                              ? CrossFadeState.showSecond
+                                              : CrossFadeState.showFirst,
+                                          // 1. FIRST CHILD: Clean trigger button
+                                          firstChild: Center(
+                                            child: TactileWrapper(
+                                              enableHaptics: true,
+                                              onTap: () {
+                                                setState(() {
+                                                  _showStarterPrompts = true;
+                                                });
+                                              },
+                                              builder: (context, isActive) =>
+                                                  AnimatedContainer(
+                                                    duration: const Duration(
+                                                      milliseconds: 150,
+                                                    ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 16,
+                                                          vertical: 10,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: isActive
+                                                          ? context
+                                                                .colors
+                                                                .cardLight
+                                                          : context.colors.card,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            20,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                              alpha: 0.08,
+                                                            ),
+                                                        width: 1,
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          Icons
+                                                              .tips_and_updates_outlined,
+                                                          size: 16,
+                                                          color: context
+                                                              .colors
+                                                              .hero,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 8,
+                                                        ),
+                                                        Text(
+                                                          "See what I can do",
+                                                          style: TextStyle(
+                                                            color: context
+                                                                .colors
+                                                                .textPrimary,
+                                                            fontSize: 13,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 4,
+                                                        ),
+                                                        Icon(
+                                                          Icons
+                                                              .keyboard_arrow_down_rounded,
+                                                          size: 18,
+                                                          color: context
+                                                              .colors
+                                                              .textSecondary,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                            ),
+                                          ),
+                                          // 2. SECOND CHILD: Expanded pills with dismissal fade-out
+                                          secondChild: IgnorePointer(
+                                            ignoring: _isDismissingPills,
+                                            child: AnimatedOpacity(
+                                              duration: const Duration(
+                                                milliseconds: 200,
+                                              ),
+                                              curve: Curves.easeOut,
+                                              opacity: _isDismissingPills
+                                                  ? 0.0
+                                                  : 1.0,
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                children: _currentPrompts
+                                                    .map(
+                                                      (prompt) =>
+                                                          _buildPromptPill(
+                                                            prompt,
+                                                          ),
+                                                    )
+                                                    .toList(),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : ShaderMask(
+                          shaderCallback: (Rect bounds) {
+                            return const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white,
+                                Colors.white,
+                                Colors.transparent,
+                              ],
+                              stops: [0.0, 0.92, 1.0],
+                            ).createShader(bounds);
+                          },
+                          blendMode: BlendMode.dstIn,
+                          child: ListView.builder(
+                            controller: scrollController,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.only(top: 60, bottom: 32),
+                            itemCount:
+                                messages.length +
+                                (_shouldShowPills ? 1 : 0) +
+                                (isSending ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              // 1. Inline typing indicator directly below the user bubble
+                              if (isSending && index == messages.length) {
+                                return Padding(
                                   padding: const EdgeInsets.only(
-                                    right: 12,
-                                    top: 4,
-                                    bottom: 6,
+                                    left: 16,
+                                    top: 8,
+                                    bottom: 8,
                                   ),
                                   child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () =>
-                                          sendMessage(retryMessage: message),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
+                                    alignment: Alignment.centerLeft,
+                                    child: TypingIndicator(
+                                      color: context.colors.textSecondary,
+                                      dotSize: 6.0,
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              // 2. Render inline vertical pills below the local "hi" greeting
+                              final pillsIndex =
+                                  messages.length + (isSending ? 1 : 0);
+                              if (_shouldShowPills && index == pillsIndex) {
+                                return IgnorePointer(
+                                  ignoring: _isDismissingPills,
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOut,
+                                    opacity: _isDismissingPills ? 0.0 : 1.0,
+                                    child: AnimatedSize(
+                                      duration: const Duration(
+                                        milliseconds: 200,
+                                      ),
+                                      curve: Curves.easeInOut,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 12,
+                                          top: 8,
+                                          bottom: 12,
+                                          right: 64,
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.red.withOpacity(0.08),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          border: Border.all(
-                                            color: Colors.red.withOpacity(0.25),
-                                            width: 1,
-                                          ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: _currentPrompts
+                                              .map(
+                                                (prompt) => _buildPromptPill(
+                                                  prompt,
+                                                  isInline: true,
+                                                ),
+                                              )
+                                              .toList(),
                                         ),
-                                        child: const Row(
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              // 🛡️ Safe guard against index out of range
+                              if (index >= messages.length) {
+                                return const SizedBox.shrink();
+                              }
+
+                              final message = messages[index];
+                              final isUser = message.role == "user";
+                              final isFailed = message.status == 'failed';
+                              final isLastMessage =
+                                  index == messages.length - 1;
+                              final isExpanded = _expandedIndices.contains(
+                                index,
+                              );
+
+                              return Column(
+                                crossAxisAlignment: isUser
+                                    ? CrossAxisAlignment.end
+                                    : CrossAxisAlignment.start,
+                                children: [
+                                  Align(
+                                    alignment: isUser
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        if (!isUser) {
+                                          final paragraphs = message.message
+                                              .split(RegExp(r'\n{2,}'))
+                                              .where((p) => p.trim().isNotEmpty)
+                                              .toList();
+
+                                          return Container(
+                                            margin: const EdgeInsets.only(
+                                              top: 4,
+                                              bottom: 4,
+                                              left: 16,
+                                              right: 16,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 8,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: List.generate(
+                                                paragraphs.length,
+                                                (pIndex) {
+                                                  return Padding(
+                                                    padding: EdgeInsets.only(
+                                                      bottom:
+                                                          pIndex ==
+                                                              paragraphs
+                                                                      .length -
+                                                                  1
+                                                          ? 0
+                                                          : 12, // 👈 THIS EXACT NUMBER CONTROLS THE GAP BETWEEN THE TWO LINES
+                                                    ),
+                                                    child: Text(
+                                                      paragraphs[pIndex].trim(),
+                                                      strutStyle:
+                                                          const StrutStyle(
+                                                            fontSize: 15,
+                                                            height: 1.75,
+                                                            forceStrutHeight:
+                                                                true,
+                                                          ),
+                                                      style: TextStyle(
+                                                        color: context
+                                                            .colors
+                                                            .chatBubbleBotText,
+                                                        fontSize: 15,
+                                                        height: 1.75,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                          );
+                                        }
+
+                                        final double maxBubbleWidth =
+                                            (constraints.maxWidth - 76).clamp(
+                                              0.0,
+                                              double.infinity,
+                                            );
+                                        final double contentWidth =
+                                            (maxBubbleWidth - 32).clamp(
+                                              0.0,
+                                              double.infinity,
+                                            );
+
+                                        final textStyle = TextStyle(
+                                          color:
+                                              context.colors.chatBubbleUserText,
+                                          fontSize: 15,
+                                          height: 1.75,
+                                        );
+
+                                        final textPainter = TextPainter(
+                                          text: TextSpan(
+                                            text: message.message,
+                                            style: textStyle,
+                                          ),
+                                          textDirection: TextDirection.ltr,
+                                          maxLines: 3,
+                                        )..layout(maxWidth: contentWidth);
+
+                                        final bool exceedsThreeLines =
+                                            textPainter.didExceedMaxLines;
+
+                                        return Container(
+                                          margin: const EdgeInsets.only(
+                                            top: 24,
+                                            bottom: 20,
+                                            left: 64,
+                                            right: 16,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                context.colors.chatBubbleUser,
+                                            borderRadius:
+                                                const BorderRadius.only(
+                                                  topLeft: Radius.circular(36),
+                                                  bottomLeft: Radius.circular(
+                                                    36,
+                                                  ),
+                                                  bottomRight: Radius.circular(
+                                                    36,
+                                                  ),
+                                                  topRight: Radius.circular(4),
+                                                ),
+                                          ),
+                                          child: IntrinsicWidth(
+                                            child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 20,
+                                                        vertical: 14,
+                                                      ),
+                                                  child: AnimatedSize(
+                                                    duration: const Duration(
+                                                      milliseconds: 200,
+                                                    ),
+                                                    curve: Curves.easeInOut,
+                                                    alignment:
+                                                        Alignment.topLeft,
+                                                    child: Text(
+                                                      message.message,
+                                                      strutStyle:
+                                                          const StrutStyle(
+                                                            fontSize: 15,
+                                                            height: 1.5,
+                                                            forceStrutHeight:
+                                                                true,
+                                                          ),
+                                                      style: textStyle,
+                                                      maxLines:
+                                                          (!exceedsThreeLines ||
+                                                              isExpanded)
+                                                          ? null
+                                                          : 3,
+                                                      overflow:
+                                                          (!exceedsThreeLines ||
+                                                              isExpanded)
+                                                          ? TextOverflow.visible
+                                                          : TextOverflow
+                                                                .ellipsis,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (exceedsThreeLines)
+                                                  Positioned(
+                                                    bottom: 8,
+                                                    right: 8,
+                                                    child: TactileWrapper(
+                                                      onTap: () {
+                                                        setState(() {
+                                                          if (isExpanded) {
+                                                            _expandedIndices
+                                                                .remove(
+                                                                  index,
+                                                                );
+                                                          } else {
+                                                            _expandedIndices
+                                                                .add(index);
+                                                          }
+                                                        });
+                                                      },
+                                                      builder:
+                                                          (context, isActive) =>
+                                                              AnimatedContainer(
+                                                                duration:
+                                                                    const Duration(
+                                                                      milliseconds:
+                                                                          150,
+                                                                    ),
+                                                                padding:
+                                                                    const EdgeInsets.symmetric(
+                                                                      horizontal:
+                                                                          8,
+                                                                      vertical:
+                                                                          2,
+                                                                    ),
+                                                                decoration: BoxDecoration(
+                                                                  color: isActive
+                                                                      ? Colors
+                                                                            .white
+                                                                            .withValues(
+                                                                              alpha:
+                                                                                  0.85,
+                                                                            )
+                                                                      : Colors
+                                                                            .white,
+                                                                  borderRadius:
+                                                                      BorderRadius.circular(
+                                                                        12,
+                                                                      ),
+                                                                  boxShadow: [
+                                                                    BoxShadow(
+                                                                      color: Colors
+                                                                          .black
+                                                                          .withValues(
+                                                                            alpha:
+                                                                                0.12,
+                                                                          ),
+                                                                      blurRadius:
+                                                                          4,
+                                                                      offset:
+                                                                          const Offset(
+                                                                            0,
+                                                                            1,
+                                                                          ),
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                                child: Icon(
+                                                                  isExpanded
+                                                                      ? Icons
+                                                                            .keyboard_arrow_up_rounded
+                                                                      : Icons
+                                                                            .keyboard_arrow_down_rounded,
+                                                                  size: 14,
+                                                                  color: context
+                                                                      .colors
+                                                                      .chatBubbleUser,
+                                                                ),
+                                                              ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+
+                                  // Permanent "Not delivered" badge on any failed user message
+                                  if (isUser && isFailed)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        right: 14,
+                                        top: 2,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Icon(
-                                              Icons.refresh_rounded,
+                                              Icons.error_outline_rounded,
                                               size: 13,
-                                              color: Colors.redAccent,
+                                              color: Colors.redAccent
+                                                  .withOpacity(0.85),
                                             ),
-                                            SizedBox(width: 4),
+                                            const SizedBox(width: 4),
                                             Text(
-                                              "Tap to retry",
+                                              "Not delivered",
                                               style: TextStyle(
-                                                color: Colors.redAccent,
-                                                fontSize: 12,
+                                                color: Colors.redAccent
+                                                    .withOpacity(0.85),
+                                                fontSize: 11,
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
@@ -852,35 +990,89 @@ class _ChatScreenState extends State<ChatScreen> {
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
 
-                              if (!isUser && message.transactionIds.isNotEmpty)
-                                FutureBuilder<List<TransactionModel>>(
-                                  future: _fetchTransactionsByIds(
-                                    message.transactionIds,
-                                  ),
-                                  builder: (context, snapshot) {
-                                    if (!snapshot.hasData ||
-                                        snapshot.data!.isEmpty) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    final txs = snapshot.data!;
-                                    final bool isTxExpanded =
-                                        _expandedTransactionGroups.contains(
-                                          index,
-                                        );
-                                    final displayedTxs = isTxExpanded
-                                        ? txs
-                                        : txs.take(4).toList();
+                                  // Retry pill: ONLY rendered if the failed message is still the last message
+                                  if (isUser &&
+                                      isLastMessage &&
+                                      isFailed &&
+                                      !isSending)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        right: 12,
+                                        top: 4,
+                                        bottom: 6,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TactileWrapper(
+                                          enableHaptics: true,
+                                          onTap: () => sendMessage(
+                                            retryMessage: message,
+                                          ),
+                                          builder: (context, isActive) =>
+                                              AnimatedContainer(
+                                                duration: const Duration(
+                                                  milliseconds: 150,
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 4,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: isActive
+                                                      ? Colors.red.withValues(
+                                                          alpha: 0.16,
+                                                        )
+                                                      : Colors.red.withValues(
+                                                          alpha: 0.08,
+                                                        ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                    color: Colors.red
+                                                        .withValues(
+                                                          alpha: 0.25,
+                                                        ),
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                                child: const Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons.refresh_rounded,
+                                                      size: 13,
+                                                      color: Colors.redAccent,
+                                                    ),
+                                                    SizedBox(width: 4),
+                                                    Text(
+                                                      "Tap to retry",
+                                                      style: TextStyle(
+                                                        color: Colors.redAccent,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                        ),
+                                      ),
+                                    ),
 
-                                    return Container(
+                                  // Render interactive chart if the assistant returned chart data
+                                  if (!isUser && message.chartData != null)
+                                    Container(
                                       margin: const EdgeInsets.only(
                                         left: 12,
                                         right: 12,
                                         top: 6,
                                         bottom: 8,
                                       ),
+                                      padding: const EdgeInsets.all(14),
                                       decoration: BoxDecoration(
                                         color: context.colors.card,
                                         borderRadius: BorderRadius.circular(16),
@@ -889,384 +1081,478 @@ class _ChatScreenState extends State<ChatScreen> {
                                           width: 1,
                                         ),
                                       ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: Column(
-                                        children: [
-                                          ...displayedTxs.map((tx) {
-                                            return TransactionCard(
-                                              transaction: tx,
-                                              onTap: () async {
-                                                await Navigator.push(
+                                      child: Builder(
+                                        builder: (context) {
+                                          final chart = message.chartData!;
+                                          switch (chart.chartType) {
+                                            case 'bar':
+                                              return AppBarChart(
+                                                data: chart.data,
+                                                currencySymbol:
+                                                    chart.currencySymbol,
+                                              );
+                                            case 'line':
+                                              return AppLineChart(
+                                                data: chart.data,
+                                                currencySymbol:
+                                                    chart.currencySymbol,
+                                                showBottomTitles: true,
+                                              );
+                                            case 'pie':
+                                            default:
+                                              return AppPieChart(
+                                                data: chart.data,
+                                                totalAmount: chart.totalAmount,
+                                                currencySymbol:
+                                                    chart.currencySymbol,
+                                                centerLabel: "Expenses",
+                                              );
+                                          }
+                                        },
+                                      ),
+                                    ),
+
+                                  // Render downloadable CSV file tile if this message generated an export
+                                  if (!isUser && message.exportFilePath != null)
+                                    Builder(
+                                      builder: (tileContext) => Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 12,
+                                          right: 12,
+                                          top: 6,
+                                          bottom: 8,
+                                        ),
+                                        child: TactileWrapper(
+                                          enableHaptics: true,
+                                          onTap: () async {
+                                            final path =
+                                                message.exportFilePath!;
+                                            final file = File(path);
+                                            if (await file.exists()) {
+                                              await OpenFilex.open(path);
+                                            } else {
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
                                                   context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        AddTransactionScreen(
-                                                          transaction: tx,
-                                                        ),
+                                                ).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      "File no longer exists. Please re-export.",
+                                                    ),
                                                   ),
                                                 );
-                                                loadMessages();
-                                              },
-                                              onDelete: () {},
-                                            );
-                                          }),
-                                          if (txs.length > 4)
-                                            InkWell(
-                                              onTap: () {
-                                                setState(() {
-                                                  if (isTxExpanded) {
-                                                    _expandedTransactionGroups
-                                                        .remove(index);
-                                                  } else {
-                                                    _expandedTransactionGroups
-                                                        .add(index);
-                                                  }
-                                                });
-                                              },
-                                              child: Padding(
+                                              }
+                                            }
+                                          },
+                                          builder: (context, isActive) =>
+                                              AnimatedContainer(
+                                                duration: const Duration(
+                                                  milliseconds: 150,
+                                                ),
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                      vertical: 10,
+                                                      horizontal: 14,
+                                                      vertical: 12,
                                                     ),
+                                                decoration: BoxDecoration(
+                                                  color: isActive
+                                                      ? context.colors.cardLight
+                                                      : context.colors.card,
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                          alpha: 0.08,
+                                                        ),
+                                                    width: 1,
+                                                  ),
+                                                ),
                                                 child: Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
                                                   children: [
-                                                    Text(
-                                                      isTxExpanded
-                                                          ? "Show less"
-                                                          : "+ ${txs.length - 4} more transactions",
-                                                      style: TextStyle(
-                                                        color:
-                                                            context.colors.hero,
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            8,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.green
+                                                            .withValues(
+                                                              alpha: 0.12,
+                                                            ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              8,
+                                                            ),
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons
+                                                            .table_chart_rounded,
+                                                        color: Colors.green,
+                                                        size: 22,
                                                       ),
                                                     ),
-                                                    const SizedBox(width: 4),
-                                                    Icon(
-                                                      isTxExpanded
-                                                          ? Icons
-                                                                .keyboard_arrow_up_rounded
-                                                          : Icons
-                                                                .keyboard_arrow_down_rounded,
-                                                      size: 16,
-                                                      color:
-                                                          context.colors.hero,
+                                                    const SizedBox(width: 12),
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            message
+                                                                .exportFilePath!
+                                                                .split('/')
+                                                                .last,
+                                                            style: TextStyle(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                              fontSize: 13,
+                                                              color: context
+                                                                  .colors
+                                                                  .textPrimary,
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 2,
+                                                          ),
+                                                          Builder(
+                                                            builder: (_) {
+                                                              final file = File(
+                                                                message
+                                                                    .exportFilePath!,
+                                                              );
+                                                              String sizeStr =
+                                                                  "";
+                                                              if (file
+                                                                  .existsSync()) {
+                                                                final bytes = file
+                                                                    .lengthSync();
+                                                                sizeStr =
+                                                                    bytes >=
+                                                                        1024 *
+                                                                            1024
+                                                                    ? "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB"
+                                                                    : "${(bytes / 1024).toStringAsFixed(1)} KB";
+                                                              }
+                                                              return Text(
+                                                                sizeStr
+                                                                        .isNotEmpty
+                                                                    ? "$sizeStr • Tap to open"
+                                                                    : "Tap to open • Share icon to send",
+                                                                style: TextStyle(
+                                                                  fontSize: 11,
+                                                                  color: context
+                                                                      .colors
+                                                                      .textSecondary,
+                                                                ),
+                                                              );
+                                                            },
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    TactileWrapper(
+                                                      onTap: () {
+                                                        final box =
+                                                            tileContext
+                                                                    .findRenderObject()
+                                                                as RenderBox?;
+                                                        Share.shareXFiles(
+                                                          [
+                                                            XFile(
+                                                              message
+                                                                  .exportFilePath!,
+                                                              mimeType:
+                                                                  'text/csv',
+                                                            ),
+                                                          ],
+                                                          sharePositionOrigin:
+                                                              box != null
+                                                              ? box.localToGlobal(
+                                                                      Offset
+                                                                          .zero,
+                                                                    ) &
+                                                                    box.size
+                                                              : null,
+                                                        );
+                                                      },
+                                                      builder:
+                                                          (
+                                                            context,
+                                                            isShareActive,
+                                                          ) => AnimatedContainer(
+                                                            duration:
+                                                                const Duration(
+                                                                  milliseconds:
+                                                                      150,
+                                                                ),
+                                                            padding:
+                                                                const EdgeInsets.all(
+                                                                  8,
+                                                                ),
+                                                            decoration: BoxDecoration(
+                                                              color:
+                                                                  isShareActive
+                                                                  ? context
+                                                                        .colors
+                                                                        .cardLight
+                                                                  : context
+                                                                        .colors
+                                                                        .cardLight
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              0,
+                                                                        ),
+                                                              borderRadius:
+                                                                  BorderRadius.circular(
+                                                                    999,
+                                                                  ),
+                                                            ),
+                                                            child: Icon(
+                                                              Icons
+                                                                  .share_outlined,
+                                                              size: 20,
+                                                              color: context
+                                                                  .colors
+                                                                  .textPrimary,
+                                                            ),
+                                                          ),
                                                     ),
                                                   ],
                                                 ),
                                               ),
-                                            ),
-                                        ],
+                                        ),
                                       ),
-                                    );
-                                  },
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-            ),
+                                    ),
 
-            // Floating Gemini-style Input Box
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: context.colors.card,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.08),
-                          blurRadius: 16,
-                          spreadRadius: 0,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    padding: const EdgeInsets.all(8),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // 1. Measure single-line text width
-                        final textSpan = TextSpan(
-                          text: messageController.text.isEmpty
-                              ? "Ask Expilio anything..."
-                              : messageController.text,
-                          style: const TextStyle(fontSize: 15, height: 1.25),
-                        );
-                        final textPainter = TextPainter(
-                          text: textSpan,
-                          textDirection: TextDirection.ltr,
-                          maxLines: 1,
-                        )..layout();
+                                  if (!isUser &&
+                                      message.transactionIds.isNotEmpty)
+                                    FutureBuilder<List<TransactionModel>>(
+                                      future: _fetchTransactionsByIds(
+                                        message.transactionIds,
+                                      ),
+                                      builder: (context, snapshot) {
+                                        if (!snapshot.hasData ||
+                                            snapshot.data!.isEmpty) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final txs = snapshot.data!;
+                                        final bool isTxExpanded =
+                                            _expandedTransactionGroups.contains(
+                                              index,
+                                            );
+                                        final displayedTxs = isTxExpanded
+                                            ? txs
+                                            : txs.take(4).toList();
 
-                        // 2. Wrap into Column mode if text exceeds 60% width, has a newline, or has an attachment
-                        final bool shouldWrap =
-                            _pendingAttachment != null ||
-                            (messageController.text.isNotEmpty &&
-                                (textPainter.width >
-                                        (constraints.maxWidth * 0.60) ||
-                                    messageController.text.contains('\n')));
-
-                        final bool canSend =
-                            !isSending &&
-                            (messageController.text.trim().isNotEmpty ||
-                                _pendingAttachment != null);
-
-                        // Action buttons row (Attachment + Send)
-                        final actionButtons = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Attachment Button
-                            MouseRegion(
-                              cursor: isSending
-                                  ? SystemMouseCursors.basic
-                                  : SystemMouseCursors.click,
-                              onEnter: (_) =>
-                                  setState(() => _isAttachHovered = true),
-                              onExit: (_) =>
-                                  setState(() => _isAttachHovered = false),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _pickAttachment,
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  width: 34,
-                                  height: 34,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: _isAttachHovered
-                                        ? context.colors.cardLight
-                                        : context.colors.cardLight.withValues(
-                                            alpha: 0,
+                                        return Container(
+                                          margin: const EdgeInsets.only(
+                                            left: 12,
+                                            right: 12,
+                                            top: 6,
+                                            bottom: 8,
                                           ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: SvgPicture.asset(
-                                    'assets/icons/components/add.svg',
-                                    width: 32,
-                                    height: 32,
-                                    colorFilter: ColorFilter.mode(
-                                      isSending
-                                          ? context.colors.textSecondary
-                                                .withValues(alpha: 0.4)
-                                          : context.colors.textPrimary,
-                                      BlendMode.srcIn,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            // Send Button
-                            MouseRegion(
-                              cursor: canSend
-                                  ? SystemMouseCursors.click
-                                  : SystemMouseCursors.basic,
-                              onEnter: (_) =>
-                                  setState(() => _isSendHovered = true),
-                              onExit: (_) =>
-                                  setState(() => _isSendHovered = false),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: canSend ? () => sendMessage() : null,
-                                child: Container(
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  child: TweenAnimationBuilder<Color?>(
-                                    duration: const Duration(milliseconds: 200),
-                                    curve: Curves.easeInOut,
-                                    tween: ColorTween(
-                                      end: !canSend
-                                          ? context.colors.textSecondary
-                                                .withValues(alpha: 0.3)
-                                          : (_isSendHovered
-                                                ? context.colors.heroLight
-                                                : context.colors.hero),
-                                    ),
-                                    builder: (context, color, child) {
-                                      return SvgPicture.asset(
-                                        'assets/icons/components/send.svg',
-                                        width: 34,
-                                        height: 34,
-                                        colorFilter: ColorFilter.mode(
-                                          color ?? context.colors.hero,
-                                          BlendMode.srcIn,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                        // Attachment preview thumbnail with a close button
-                        Widget? thumbnailPreview;
-                        if (_pendingAttachment != null) {
-                          thumbnailPreview = Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: context.colors.textSecondary
-                                          .withValues(alpha: 0.25),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: AttachmentThumbnailView(
-                                    attachment: _pendingAttachment!,
-                                    size: 38,
-                                    borderRadius:
-                                        7, // 1px less so it doesn't bleed through the border
-                                  ),
-                                ),
-                                Positioned(
-                                  top: -6,
-                                  right: -6,
-                                  child: MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    onEnter: (_) =>
-                                        setState(() => _isCloseHovered = true),
-                                    onExit: (_) =>
-                                        setState(() => _isCloseHovered = false),
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () {
-                                        setState(() {
-                                          _pendingAttachment = null;
-                                          _isCloseHovered = false;
-                                        });
-                                      },
-                                      child: AnimatedScale(
-                                        scale: _isCloseHovered ? 1.1 : 1.0,
-                                        duration: const Duration(
-                                          milliseconds: 200,
-                                        ),
-                                        curve: Curves.easeOutCubic,
-                                        child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 200,
-                                          ),
-                                          width: 18,
-                                          height: 18,
-                                          alignment: Alignment.center,
                                           decoration: BoxDecoration(
-                                            color: _isCloseHovered
-                                                ? context.colors.cardLight
-                                                : context.colors.card,
-                                            shape: BoxShape.circle,
+                                            color: context.colors.card,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
                                             border: Border.all(
-                                              color: _isCloseHovered
-                                                  ? context.colors.textSecondary
-                                                        .withValues(alpha: 0.35)
-                                                  : context.colors.textSecondary
-                                                        .withValues(alpha: 0.2),
+                                              color: context.colors.cardLight, 
                                               width: 1,
                                             ),
                                           ),
-                                          child: Icon(
-                                            Icons.close_rounded,
-                                            size: 11,
-                                            color: context.colors.textPrimary,
+                                          clipBehavior: Clip.antiAlias,
+                                          child: Column(
+                                            children: [
+                                              ...List.generate(
+                                                displayedTxs.length * 2 - 1,
+                                                (itemIdx) {
+                                                  if (itemIdx.isOdd) {
+                                                    return Divider(
+                                                      height: 1,
+                                                      thickness: 1,
+                                                      color: context
+                                                          .colors
+                                                          .cardLight
+                                                          .withValues(
+                                                            alpha: 0.6,
+                                                          ),
+                                                      indent: 16,
+                                                      endIndent: 16,
+                                                    );
+                                                  }
+                                                  final tx =
+                                                      displayedTxs[itemIdx ~/
+                                                          2];
+                                                  return TransactionCard(
+                                                    transaction: tx,
+                                                    onTap: () async {
+                                                      await Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute(
+                                                          builder: (_) =>
+                                                              AddTransactionScreen(
+                                                                transaction: tx,
+                                                              ),
+                                                        ),
+                                                      );
+                                                      loadMessages();
+                                                    },
+                                                    onDelete: () {},
+                                                  );
+                                                },
+                                              ),
+                                              
+                                              if (txs.length > 4)
+                                                TactileWrapper(
+                                                  enableHaptics: true,
+                                                  onTap: () {
+                                                    setState(() {
+                                                      if (isTxExpanded) {
+                                                        _expandedTransactionGroups
+                                                            .remove(index);
+                                                      } else {
+                                                        _expandedTransactionGroups
+                                                            .add(index);
+                                                      }
+                                                    });
+                                                  },
+                                                  builder:
+                                                      (context, isActive) =>
+                                                          AnimatedContainer(
+                                                            duration:
+                                                                const Duration(
+                                                                  milliseconds:
+                                                                      150,
+                                                                ),
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  vertical: 10,
+                                                                ),
+                                                            color: isActive
+                                                                ? context
+                                                                      .colors
+                                                                      .cardLight
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.5,
+                                                                      )
+                                                                : context
+                                                                      .colors
+                                                                      .cardLight
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0,
+                                                                      ),
+                                                            child: Row(
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
+                                                                      .center,
+                                                              children: [
+                                                                Text(
+                                                                  isTxExpanded
+                                                                      ? "Show less"
+                                                                      : "+ ${txs.length - 4} more transactions",
+                                                                  style: TextStyle(
+                                                                    color: context
+                                                                        .colors
+                                                                        .hero,
+                                                                    fontSize:
+                                                                        12,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 4,
+                                                                ),
+                                                                Icon(
+                                                                  isTxExpanded
+                                                                      ? Icons
+                                                                            .keyboard_arrow_up_rounded
+                                                                      : Icons
+                                                                            .keyboard_arrow_down_rounded,
+                                                                  size: 16,
+                                                                  color: context
+                                                                      .colors
+                                                                      .hero,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                ),
+                                            ],
                                           ),
-                                        ),
-                                      ),
+                                        );
+                                      },
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
-
-                        // Unified tree: TextField stays in the identical tree location
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Stack(
-                              alignment: Alignment.centerRight,
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    right: shouldWrap ? 0 : 86,
-                                  ),
-                                  child: TextField(
-                                    controller: messageController,
-                                    focusNode: _inputFocusNode,
-                                    onChanged: (_) => setState(() {}),
-                                    style: TextStyle(
-                                      color: context.colors.textPrimary,
-                                      fontSize: 15,
-                                      height: 1.25,
-                                    ),
-                                    strutStyle: const StrutStyle(
-                                      fontSize: 15,
-                                      height: 1.25,
-                                      forceStrutHeight: true,
-                                    ),
-                                    cursorHeight: 18,
-                                    minLines: 1,
-                                    maxLines: 5,
-                                    keyboardType: TextInputType.multiline,
-                                    textCapitalization:
-                                        TextCapitalization.sentences,
-                                    decoration: InputDecoration(
-                                      hintText: "Ask Expilio anything...",
-                                      hintStyle: TextStyle(
-                                        color: context.colors.textHint,
-                                        fontSize: 15,
-                                        height: 1.25,
-                                      ),
-                                      border: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 8,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-
-                                // Inline buttons: visible only when NOT wrapped
-                                if (!shouldWrap) actionButtons,
-                              ],
-                            ),
-
-                            // Bottom row: Thumbnail on the left, buttons on the right
-                            if (shouldWrap) ...[
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  thumbnailPreview ?? const SizedBox.shrink(),
-                                  actionButtons,
                                 ],
-                              ),
-                            ],
-                          ],
+                              );
+                            },
+                          ),
+                        ),
+
+                  // Floating Settings Button Pinned to Top-Left
+                  Positioned(
+                    top: 15,
+                    left: 16,
+                    child: TactileWrapper(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ProfileScreen(),
+                          ),
                         );
                       },
+                      builder: (context, isActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? context.colors.cardLight
+                              : context.colors.background,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/icons/settings.svg',
+                          width: 20,
+                          height: 20,
+                          colorFilter: ColorFilter.mode(
+                            context.colors.textPrimary,
+                            BlendMode.srcIn,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
+                ],
+              ),
+            ),
+
+            // Reusable Floating ChatInputBar
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ChatInputBar(
+                  controller: messageController,
+                  focusNode: _inputFocusNode,
+                  isSending: isSending,
+                  hintText: "Ask Expilio anything...",
+                  onSend: (text, attachment) async {
+                    await sendMessage(
+                      overrideText: text,
+                      attachment: attachment,
+                    );
+                  },
                 ),
               ),
             ),
@@ -1275,4 +1561,6 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
+
+
 }
