@@ -476,6 +476,23 @@ class SyncService {
         return response.statusCode == 200 ||
             response.statusCode == 204 ||
             response.statusCode == 404;
+            
+      case 'EXIT':
+        final bodyData = item.payload is String
+            ? item.payload as String
+            : jsonEncode(item.payload);
+
+        appLog('🟡 [SYNC] Exiting group ID: ${item.entityId}');
+        final response = await http.post(
+          Uri.parse('$_baseUrl/groups/${item.entityId}/exit'),
+          headers: headers,
+          body: bodyData,
+        );
+        appLog('🔵 [SYNC] Group EXIT response code: ${response.statusCode}');
+        return response.statusCode == 200 ||
+            response.statusCode == 204 ||
+            response.statusCode == 404;
+      
 
       default:
         return false;

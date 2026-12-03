@@ -21,6 +21,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'profile/ProfileScreen.dart';
 import '../widgets/tactile_wrapper.dart';
+import '../widgets/date_wheel_picker_sheet.dart';
+import '../widgets/app_popup_menu.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -595,225 +597,43 @@ class _InsightsScreenState extends State<InsightsScreen> {
   }
 
   Future<void> _pickCustomRange() async {
-    final colors = context.colors;
-    DateTime tempFrom =
-        customFromDate ?? DateTime.now().subtract(const Duration(days: 7));
-    DateTime tempTo = customToDate ?? DateTime.now();
+    final result = await showDateRangeWheelPicker(
+      context,
+      initialStartDate:
+          customFromDate ?? DateTime.now().subtract(const Duration(days: 7)),
+      initialEndDate: customToDate ?? DateTime.now(),
+      startLabel: "Start Date",
+      endLabel: "End Date",
+    );
 
-    final fromController = TextEditingController(text: _formatDate(tempFrom));
-    final toController = TextEditingController(text: _formatDate(tempTo));
+    if (result != null && mounted) {
+      setState(() {
+        customFromDate = result.startDate;
+        customToDate = result.endDate;
+        selectedRange = "Custom Date";
+      });
+    }
+  }
 
-    DateTime? parseDate(String input) {
-      try {
-        final parts = input.trim().split('/');
-        if (parts.length != 3) return null;
-        final day = int.parse(parts[0]);
-        final month = int.parse(parts[1]);
-        final year = int.parse(parts[2]);
-        return DateTime(year, month, day);
-      } catch (_) {
-        return null;
-      }
+  void _stepActiveTimeframe(int delta) {
+    PageController? controller;
+    if (selectedRange == "Today") {
+      controller = _dayPageController;
+    } else if (selectedRange == "This Month") {
+      controller = _monthPageController;
+    } else if (selectedRange == "This Year") {
+      controller = _yearPageController;
     }
 
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: colors.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            Future<void> pickSingleDate(bool isFrom) async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: isFrom ? tempFrom : tempTo,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (picked != null) {
-                setModalState(() {
-                  if (isFrom) {
-                    tempFrom = picked;
-                    fromController.text = _formatDate(picked);
-                  } else {
-                    tempTo = picked;
-                    toController.text = _formatDate(picked);
-                  }
-                });
-              }
-            }
+    if (controller == null || !controller.hasClients) return;
 
-            Widget buildDateInputField({
-              required String label,
-              required TextEditingController controller,
-              required VoidCallback onPickerTap,
-              required ValueChanged<String> onChanged,
-            }) {
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.cardLight,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: controller,
-                            keyboardType: TextInputType.datetime,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              contentPadding: EdgeInsets.zero,
-                              border: InputBorder.none,
-                              hintText: "DD/MM/YYYY",
-                            ),
-                            onChanged: onChanged,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: onPickerTap,
-                          child: Icon(
-                            Icons.edit_calendar_outlined,
-                            size: 18,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }
+    final currentPage = (controller.page ?? controller.initialPage).round();
+    final targetPage = currentPage + delta;
 
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: colors.textSecondary.withOpacity(0.4),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        "Custom Date",
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: buildDateInputField(
-                              label: "FROM",
-                              controller: fromController,
-                              onPickerTap: () => pickSingleDate(true),
-                              onChanged: (val) {
-                                final parsed = parseDate(val);
-                                if (parsed != null) tempFrom = parsed;
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: buildDateInputField(
-                              label: "TO",
-                              controller: toController,
-                              onPickerTap: () => pickSingleDate(false),
-                              onChanged: (val) {
-                                final parsed = parseDate(val);
-                                if (parsed != null) tempTo = parsed;
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Center(
-                        child: SizedBox(
-                          width: 140,
-                          height: 38,
-                          child: TactileWrapper(
-                            onTap: () {
-                              final parsedFrom =
-                                  parseDate(fromController.text) ?? tempFrom;
-                              final parsedTo =
-                                  parseDate(toController.text) ?? tempTo;
-
-                              setState(() {
-                                customFromDate = parsedFrom;
-                                customToDate = parsedTo;
-                                selectedRange = "Custom Date";
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            builder: (context, isActive) => AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              curve: Curves.easeInOut,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: isActive ? colors.heroLight : colors.hero,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                "Apply",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+    controller.animateToPage(
+      targetPage,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -944,7 +764,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       ),
     );
   }
-  
+
   Widget _buildHorizontalYears() {
     final colors = context.colors;
 
@@ -1074,32 +894,32 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             }
                           },
                           builder: (context, isActive) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        curve: Curves.easeInOut,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? (isActive
-                                    ? Colors.white.withValues(alpha: 0.14)
-                                    : Colors.transparent)
-                              : (isActive ? colors.cardLight : colors.card),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeInOut,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isSelected
-                                ? Colors.white
-                                : colors.textPrimary,
+                            duration: const Duration(milliseconds: 150),
+                            curve: Curves.easeInOut,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? (isActive
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : Colors.transparent)
+                                  : (isActive ? colors.cardLight : colors.card),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 150),
+                              curve: Curves.easeInOut,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: isSelected
+                                    ? Colors.white
+                                    : colors.textPrimary,
+                              ),
+                              child: Text(
+                                type == "expense" ? "Expenses" : "Income",
+                              ),
+                            ),
                           ),
-                          child: Text(
-                            type == "expense" ? "Expenses" : "Income",
-                          ),
-                        ),
-                      ),
                         ),
                       );
                     }).toList(),
@@ -1182,34 +1002,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                       return TactileWrapper(
                         enableHaptics: true,
                         onTap: () async {
-                          final renderBox =
-                              buttonContext.findRenderObject() as RenderBox;
-                          final overlay =
-                              Navigator.of(context).overlay!.context
-                                      .findRenderObject()
-                                  as RenderBox;
-
-                          final target = Rect.fromPoints(
-                            renderBox.localToGlobal(
-                              Offset.zero,
-                              ancestor: overlay,
-                            ),
-                            renderBox.localToGlobal(
-                              renderBox.size.bottomRight(Offset.zero),
-                              ancestor: overlay,
-                            ),
-                          );
-
-                          final selected = await showMenu<String>(
+                          final selected = await showAppPopupMenu<String>(
                             context: context,
-                            color: colors.card,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            position: RelativeRect.fromRect(
-                              target,
-                              Offset.zero & overlay.size,
-                            ),
+                            anchorContext: buttonContext,
                             items: rangeOptions.map((String value) {
                               final isSelected = value == selectedRange;
                               return PopupMenuItem<String>(
@@ -1285,413 +1080,33 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
 
             _buildTimeframeSlider(),
+            if (!(selectedRange == "Today" ||
+                selectedRange == "This Month" ||
+                selectedRange == "This Year"))
+              const SizedBox(height: 14),
             // 👇 Full screen width divider directly under the slider
             _buildFullWidthDivider(),
 
             // Main Insights Scroll View
             Expanded(
-              child: isLoading
-                  ? Center(child: CircularProgressIndicator(color: colors.hero))
-                  : ListView(
-                      padding: const EdgeInsets.all(16.0),
-                      children: [
-                        // SECTION 1: METRICS FINANCIAL HEALTH CARD
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8.0,
-                          ), //padding: //EdgeInsets.zero, // 👈 updated here
-                          decoration: BoxDecoration(
-                            color: colors.card,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Column(
-                            children: [
-                              _buildSummaryRow(
-                                "Income",
-                                "$activeCurrencySymbol${summary['income']!.toStringAsFixed(2)}",
-                                colors,
-                              ),
-                              const SizedBox(height: 12),
-                              _buildSummaryRow(
-                                "Expenses",
-                                "$activeCurrencySymbol${summary['expense']!.toStringAsFixed(2)}",
-                                colors,
-                              ),
-                              Divider(
-                                height: 24,
-                                thickness: 1,
-                                color: colors.cardLight.withValues(alpha: 0.6),
-                              ),
-                              _buildSummaryRow(
-                                "Net Balance",
-                                "$activeCurrencySymbol${summary['net']!.toStringAsFixed(2)}",
-                                colors,
-                              ),
-                            ],
-                          ),
-                        ),
-                        //const SizedBox(height: 24),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragEnd: (details) {
+                  final velocity = details.primaryVelocity;
+                  if (velocity == null || velocity.abs() < 300) return;
 
-                        // SECTION 2: VELOCITY TREND (LINE CHART)
-                        StatefulBuilder(
-                          builder: (context, setVelocityState) {
-                            final targetType = activeVelocityTab;
-                            final Map<String, double> velocityData = {};
-
-                            if (selectedRange == "This Month") {
-                              final daysInMonth = DateUtils.getDaysInMonth(
-                                activeDate.year,
-                                activeDate.month,
-                              );
-                              for (int i = 1; i <= daysInMonth; i++) {
-                                velocityData["$i"] = 0.0;
-                              }
-                              for (final t in filteredTransactions) {
-                                if (t.transactionType.trim().toLowerCase() ==
-                                    targetType) {
-                                  final dayKey = "${t.date.day}";
-                                  if (velocityData.containsKey(dayKey)) {
-                                    velocityData[dayKey] =
-                                        velocityData[dayKey]! +
-                                        _toDisplayAmount(t);
-                                  }
-                                }
-                              }
-                            } else if (selectedRange == "This Year") {
-                              const shortMonths = [
-                                "Jan",
-                                "Feb",
-                                "Mar",
-                                "Apr",
-                                "May",
-                                "Jun",
-                                "Jul",
-                                "Aug",
-                                "Sep",
-                                "Oct",
-                                "Nov",
-                                "Dec",
-                              ];
-                              for (final m in shortMonths) {
-                                velocityData[m] = 0.0;
-                              }
-                              for (final t in filteredTransactions) {
-                                if (t.transactionType.trim().toLowerCase() ==
-                                    targetType) {
-                                  final monthKey =
-                                      shortMonths[t.date.month - 1];
-                                  velocityData[monthKey] =
-                                      velocityData[monthKey]! +
-                                      _toDisplayAmount(t);
-                                }
-                              }
-                            } else if (selectedRange == "This Week") {
-                              const weekDays = [
-                                "Mon",
-                                "Tue",
-                                "Wed",
-                                "Thu",
-                                "Fri",
-                                "Sat",
-                                "Sun",
-                              ];
-                              for (final d in weekDays) {
-                                velocityData[d] = 0.0;
-                              }
-                              for (final t in filteredTransactions) {
-                                if (t.transactionType.trim().toLowerCase() ==
-                                    targetType) {
-                                  final dayIndex = t.date.weekday - 1;
-                                  final dayKey = weekDays[dayIndex];
-                                  velocityData[dayKey] =
-                                      velocityData[dayKey]! +
-                                      _toDisplayAmount(t);
-                                }
-                              }
-                            }
-
-                            final isExpenseVelocity =
-                                activeVelocityTab == "expense";
-
-                            if (velocityData.isEmpty ||
-                                !(selectedRange == "This Month" ||
-                                    selectedRange == "This Year" ||
-                                    selectedRange == "This Week")) {
-                              return const SizedBox.shrink();
-                            }
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 24),
-                                LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final bool isCompact =
-                                        constraints.maxWidth < 350;
-                                    final titleBlock = Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          isExpenseVelocity
-                                              ? "Spending Velocity"
-                                              : "Earning Velocity",
-                                          style: TextStyle(
-                                            color: colors.textPrimary,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        _buildVelocityBadge(
-                                          comp: getVelocityComparison(
-                                            activeVelocityTab,
-                                          ),
-                                          colors: colors,
-                                          isIncome: !isExpenseVelocity,
-                                        ),
-                                      ],
-                                    );
-                                    final toggle = _buildSlidingToggle(
-                                      activeType: activeVelocityTab,
-                                      colors: colors,
-                                      onChanged: (val) {
-                                        setVelocityState(
-                                          () => activeVelocityTab = val,
-                                        );
-                                      },
-                                    );
-
-                                    if (isCompact) {
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          titleBlock,
-                                          const SizedBox(height: 10),
-                                          toggle,
-                                        ],
-                                      );
-                                    }
-
-                                    return Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        Flexible(child: titleBlock),
-                                        const SizedBox(width: 12),
-                                        toggle,
-                                      ],
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 20),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16.0,
-                                    vertical: 12.0,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.card,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: AppLineChart(
-                                    data: velocityData,
-                                    currencySymbol: activeCurrencySymbol,
-                                    lineColor: isExpenseVelocity
-                                        ? colors.hero
-                                        : colors.income,
-                                    height: 190,
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-
-                        // SECTION 3: BREAKDOWN BY CATEGORY / SOURCE (PIE CHART)
-                        StatefulBuilder(
-                          builder: (context, setBreakdownState) {
-                            final isExpense = activeBreakdownTab == "expense";
-
-                            // Categories, incomes, and summary are already converted via _toDisplayAmount
-                            final Map<String, double> currentData = isExpense
-                                ? categories
-                                : incomes;
-
-                            final double currentTotal = isExpense
-                                ? (summary['expense'] ?? 0.0)
-                                : (summary['income'] ?? 0.0);
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 24),
-                                LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final bool isCompact =
-                                        constraints.maxWidth < 350;
-                                    final titleText = Text(
-                                      isExpense
-                                          ? "Expense Breakdown"
-                                          : "Income Breakdown",
-                                      style: TextStyle(
-                                        color: colors.textPrimary,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    );
-                                    final toggle = _buildSlidingToggle(
-                                      activeType: activeBreakdownTab,
-                                      colors: colors,
-                                      onChanged: (val) {
-                                        setBreakdownState(
-                                          () => activeBreakdownTab = val,
-                                        );
-                                      },
-                                    );
-
-                                    if (isCompact) {
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          titleText,
-                                          const SizedBox(height: 10),
-                                          toggle,
-                                        ],
-                                      );
-                                    }
-
-                                    return Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        Flexible(child: titleText),
-                                        const SizedBox(width: 12),
-                                        toggle,
-                                      ],
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 20),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16.0,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.card,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child:
-                                      currentData.isEmpty || currentTotal <= 0
-                                      ? Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 32.0,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              isExpense
-                                                  ? "No expenses have been added yet."
-                                                  : "No income has been added yet.",
-                                              style: TextStyle(
-                                                color: colors.textSecondary,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        )
-                                      : AppPieChart(
-                                          data: currentData,
-                                          totalAmount: currentTotal,
-                                          currencySymbol: activeCurrencySymbol,
-                                          centerLabel: isExpense
-                                              ? "Spent"
-                                              : "Earned",
-                                          showCategoryList: true,
-                                        ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                        //const SizedBox(height: 24),
-                        // SECTION 4: TOP LARGEST SPENDS
-                        if (topSpends.isNotEmpty) ...[
-                          const SizedBox(height: 24),
-                          Text(
-                            "Top Spends",
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: colors.card,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              padding: EdgeInsets.zero,
-                              itemCount: topSpends.length,
-                              separatorBuilder: (_, __) => Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: colors.cardLight.withValues(alpha: 0.6),
-                                indent: 16,
-                                endIndent: 16,
-                              ),
-                              itemBuilder: (context, i) {
-                                final t = topSpends[i];
-                                return TransactionCard(
-                                  transaction: t,
-                                  baseCurrency: activeCurrencyCode,
-                                  currencyRate: activeCurrencyRate,
-                                  onTap: () async {
-                                    await Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) =>
-                                            AddTransactionScreen(
-                                              transaction: t,
-                                            ),
-                                      ),
-                                    );
-                                    loadTransactions();
-                                  },
-                                  onDelete: () async {
-                                    await transactionService.deleteTransaction(
-                                      t.id!,
-                                    );
-                                    loadTransactions();
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-
-                        // SECTION 5: PROFILE BREAKDOWN
-                        if (profiles.isNotEmpty) ...[
-                          const SizedBox(height: 24),
-                          Text(
-                            "Profile Breakdown",
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
+                  // Swipe left (negative velocity) -> next period (+1)
+                  // Swipe right (positive velocity) -> previous period (-1)
+                  _stepActiveTimeframe(velocity < 0 ? 1 : -1);
+                },
+                child: isLoading
+                    ? Center(
+                        child: CircularProgressIndicator(color: colors.hero),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.all(16.0),
+                        children: [
+                          // SECTION 1: METRICS FINANCIAL HEALTH CARD
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8.0,
@@ -1702,31 +1117,428 @@ class _InsightsScreenState extends State<InsightsScreen> {
                             ),
                             child: Column(
                               children: [
-                                for (
-                                  int i = 0;
-                                  i < profiles.entries.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0) const SizedBox(height: 12),
-                                  _buildSummaryRow(
-                                    profiles.entries.elementAt(i).key,
-                                    "$activeCurrencySymbol${profiles.entries.elementAt(i).value.toStringAsFixed(2)}",
-                                    colors,
-                                  ),
-                                ],
+                                _buildSummaryRow(
+                                  "Income",
+                                  "$activeCurrencySymbol${summary['income']!.toStringAsFixed(2)}",
+                                  colors,
+                                ),
+                                const SizedBox(height: 12),
+                                _buildSummaryRow(
+                                  "Expenses",
+                                  "$activeCurrencySymbol${summary['expense']!.toStringAsFixed(2)}",
+                                  colors,
+                                ),
+                                Divider(
+                                  height: 24,
+                                  thickness: 1,
+                                  color: colors.cardLight.withValues(alpha: 0.6),
+                                ),
+                                _buildSummaryRow(
+                                  "Net Balance",
+                                  "$activeCurrencySymbol${summary['net']!.toStringAsFixed(2)}",
+                                  colors,
+                                ),
                               ],
                             ),
                           ),
+
+                          // SECTION 2: VELOCITY TREND (LINE CHART)
+                          StatefulBuilder(
+                            builder: (context, setVelocityState) {
+                              final targetType = activeVelocityTab;
+                              final Map<String, double> velocityData = {};
+
+                              if (selectedRange == "This Month") {
+                                final daysInMonth = DateUtils.getDaysInMonth(
+                                  activeDate.year,
+                                  activeDate.month,
+                                );
+                                for (int i = 1; i <= daysInMonth; i++) {
+                                  velocityData["$i"] = 0.0;
+                                }
+                                for (final t in filteredTransactions) {
+                                  if (t.transactionType.trim().toLowerCase() ==
+                                      targetType) {
+                                    final dayKey = "${t.date.day}";
+                                    if (velocityData.containsKey(dayKey)) {
+                                      velocityData[dayKey] =
+                                          velocityData[dayKey]! +
+                                          _toDisplayAmount(t);
+                                    }
+                                  }
+                                }
+                              } else if (selectedRange == "This Year") {
+                                const shortMonths = [
+                                  "Jan",
+                                  "Feb",
+                                  "Mar",
+                                  "Apr",
+                                  "May",
+                                  "Jun",
+                                  "Jul",
+                                  "Aug",
+                                  "Sep",
+                                  "Oct",
+                                  "Nov",
+                                  "Dec",
+                                ];
+                                for (final m in shortMonths) {
+                                  velocityData[m] = 0.0;
+                                }
+                                for (final t in filteredTransactions) {
+                                  if (t.transactionType.trim().toLowerCase() ==
+                                      targetType) {
+                                    final monthKey =
+                                        shortMonths[t.date.month - 1];
+                                    velocityData[monthKey] =
+                                        velocityData[monthKey]! +
+                                        _toDisplayAmount(t);
+                                  }
+                                }
+                              } else if (selectedRange == "This Week") {
+                                const weekDays = [
+                                  "Mon",
+                                  "Tue",
+                                  "Wed",
+                                  "Thu",
+                                  "Fri",
+                                  "Sat",
+                                  "Sun",
+                                ];
+                                for (final d in weekDays) {
+                                  velocityData[d] = 0.0;
+                                }
+                                for (final t in filteredTransactions) {
+                                  if (t.transactionType.trim().toLowerCase() ==
+                                      targetType) {
+                                    final dayIndex = t.date.weekday - 1;
+                                    final dayKey = weekDays[dayIndex];
+                                    velocityData[dayKey] =
+                                        velocityData[dayKey]! +
+                                        _toDisplayAmount(t);
+                                  }
+                                }
+                              }
+
+                              final isExpenseVelocity =
+                                  activeVelocityTab == "expense";
+
+                              if (velocityData.isEmpty ||
+                                  !(selectedRange == "This Month" ||
+                                      selectedRange == "This Year" ||
+                                      selectedRange == "This Week")) {
+                                return const SizedBox.shrink();
+                              }
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(height: 24),
+                                  LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final bool isCompact =
+                                          constraints.maxWidth < 350;
+                                      final titleBlock = Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            isExpenseVelocity
+                                                ? "Spending Velocity"
+                                                : "Earning Velocity",
+                                            style: TextStyle(
+                                              color: colors.textPrimary,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          _buildVelocityBadge(
+                                            comp: getVelocityComparison(
+                                              activeVelocityTab,
+                                            ),
+                                            colors: colors,
+                                            isIncome: !isExpenseVelocity,
+                                          ),
+                                        ],
+                                      );
+                                      final toggle = _buildSlidingToggle(
+                                        activeType: activeVelocityTab,
+                                        colors: colors,
+                                        onChanged: (val) {
+                                          setVelocityState(
+                                            () => activeVelocityTab = val,
+                                          );
+                                        },
+                                      );
+
+                                      if (isCompact) {
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            titleBlock,
+                                            const SizedBox(height: 10),
+                                            toggle,
+                                          ],
+                                        );
+                                      }
+
+                                      return Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Flexible(child: titleBlock),
+                                          const SizedBox(width: 12),
+                                          toggle,
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16.0,
+                                      vertical: 12.0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.card,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: AppLineChart(
+                                      data: velocityData,
+                                      currencySymbol: activeCurrencySymbol,
+                                      lineColor: isExpenseVelocity
+                                          ? colors.hero
+                                          : colors.income,
+                                      height: 190,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+
+                          // SECTION 3: BREAKDOWN BY CATEGORY / SOURCE (PIE CHART)
+                          StatefulBuilder(
+                            builder: (context, setBreakdownState) {
+                              final isExpense = activeBreakdownTab == "expense";
+
+                              final Map<String, double> currentData = isExpense
+                                  ? categories
+                                  : incomes;
+
+                              final double currentTotal = isExpense
+                                  ? (summary['expense'] ?? 0.0)
+                                  : (summary['income'] ?? 0.0);
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(height: 24),
+                                  LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final bool isCompact =
+                                          constraints.maxWidth < 350;
+                                      final titleText = Text(
+                                        isExpense
+                                            ? "Expense Breakdown"
+                                            : "Income Breakdown",
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      );
+                                      final toggle = _buildSlidingToggle(
+                                        activeType: activeBreakdownTab,
+                                        colors: colors,
+                                        onChanged: (val) {
+                                          setBreakdownState(
+                                            () => activeBreakdownTab = val,
+                                          );
+                                        },
+                                      );
+
+                                      if (isCompact) {
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            titleText,
+                                            const SizedBox(height: 10),
+                                            toggle,
+                                          ],
+                                        );
+                                      }
+
+                                      return Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Flexible(child: titleText),
+                                          const SizedBox(width: 12),
+                                          toggle,
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 16.0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.card,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child:
+                                        currentData.isEmpty || currentTotal <= 0
+                                        ? Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 32.0,
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                isExpense
+                                                    ? "No expenses have been added yet."
+                                                    : "No income has been added yet.",
+                                                style: TextStyle(
+                                                  color: colors.textSecondary,
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : AppPieChart(
+                                            data: currentData,
+                                            totalAmount: currentTotal,
+                                            currencySymbol: activeCurrencySymbol,
+                                            centerLabel: isExpense
+                                                ? "Spent"
+                                                : "Earned",
+                                            showCategoryList: true,
+                                          ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+
+                          // SECTION 4: TOP LARGEST SPENDS
+                          if (topSpends.isNotEmpty) ...[
+                            const SizedBox(height: 24),
+                            Text(
+                              "Top Spends",
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: colors.card,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: ListView.separated(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                padding: EdgeInsets.zero,
+                                itemCount: topSpends.length,
+                                separatorBuilder: (_, __) => Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: colors.cardLight.withValues(
+                                    alpha: 0.6,
+                                  ),
+                                  indent: 16,
+                                  endIndent: 16,
+                                ),
+                                itemBuilder: (context, i) {
+                                  final t = topSpends[i];
+                                  return TransactionCard(
+                                    transaction: t,
+                                    baseCurrency: activeCurrencyCode,
+                                    currencyRate: activeCurrencyRate,
+                                    onTap: () async {
+                                      await Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              AddTransactionScreen(
+                                                transaction: t,
+                                              ),
+                                        ),
+                                      );
+                                      loadTransactions();
+                                    },
+                                    onDelete: () async {
+                                      await transactionService.deleteTransaction(
+                                        t.id!,
+                                      );
+                                      loadTransactions();
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+
+                          // SECTION 5: PROFILE BREAKDOWN
+                          if (profiles.isNotEmpty) ...[
+                            const SizedBox(height: 24),
+                            Text(
+                              "Profile Breakdown",
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8.0,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.card,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Column(
+                                children: [
+                                  for (
+                                    int i = 0;
+                                    i < profiles.entries.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0) const SizedBox(height: 12),
+                                    _buildSummaryRow(
+                                      profiles.entries.elementAt(i).key,
+                                      "$activeCurrencySymbol${profiles.entries.elementAt(i).value.toStringAsFixed(2)}",
+                                      colors,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
-
+  
   Widget _buildSummaryRow(String label, String value, dynamic colors) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1734,7 +1546,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: FontWeight.w500,
             color: colors.textPrimary,
           ),
@@ -1743,7 +1555,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
           value,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: colors.textPrimary,
           ),
         ),

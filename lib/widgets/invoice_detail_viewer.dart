@@ -194,8 +194,7 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
       );
     }
   }
-  
-  
+
   Widget _buildBody(AppColorScheme colors) {
     final fileNameLower = widget.attachment.fileName.toLowerCase();
     final isPdf = fileNameLower.endsWith('.pdf');
@@ -284,7 +283,7 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
         attachment: widget.attachment,
         size: double.infinity,
         borderRadius: 0,
-        fit: BoxFit.contain, // Add this line
+        fit: BoxFit.contain,
       ),
     );
   }
@@ -295,137 +294,128 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        scrolledUnderElevation: 0, // 👈 Disables the scroll-under elevation
-        surfaceTintColor:
-            Colors.transparent, // 👈 Removes the Material 3 tint overlay
-        leadingWidth: 52,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: Center(
-            child: TactileWrapper(
-              onTap: () => Navigator.pop(context),
-              builder: (context, isActive) => AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? colors.cardLight
-                      : colors.cardLight.withValues(alpha: 0),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: SvgPicture.asset(
-                  'assets/icons/components/back.svg',
-                  width: 20,
-                  height: 20,
-                  colorFilter: ColorFilter.mode(
-                    colors.textPrimary,
-                    BlendMode.srcIn,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        title: Text(
-          widget.attachment.fileName,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          if (_isDownloading)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: CupertinoActivityIndicator(),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: TactileWrapper(
-                  onTap: _isOriginalDownloaded
-                      ? _handleOpenFile
-                      : _handleDownload,
-                  builder: (context, isActive) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: isActive
-                          ? colors.cardLight
-                          : colors.cardLight.withValues(alpha: 0),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: SvgPicture.asset(
-                      _isOriginalDownloaded
-                          ? 'assets/icons/components/open.svg'
-                          : 'assets/icons/components/download.svg',
-                      width: 20,
-                      height: 20,
-                      colorFilter: ColorFilter.mode(
-                        colors.textPrimary,
-                        BlendMode.srcIn,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
       body: SafeArea(
-        bottom: false,
         child: Column(
           children: [
-            Expanded(child: _buildBody(colors)),
-            if (widget.transactionId != null)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(
-                  top: 14,
-                  bottom: 14,
-                ),
-                decoration: BoxDecoration(color: colors.card),
-                child: Center(
-                  child: TactileWrapper(
-                    enableHaptics: true,
-                    onTap: _navigateToTransaction,
-                    builder: (context, isActive) => AnimatedContainer(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      duration: const Duration(milliseconds: 150),
-                      curve: Curves.easeInOut,
-                      decoration: BoxDecoration(
-                        color: isActive ? colors.heroLight : colors.hero,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.receipt_long_rounded,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            "View Transaction",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
+            // Top Header Bar: back left, centered file name, download/open right
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+              child: SizedBox(
+                height: 38,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 48),
+                      child: Text(
+                        widget.attachment.fileName,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TactileWrapper(
+                        onTap: () => Navigator.pop(context),
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? colors.cardLight
+                                : colors.cardLight.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/icons/components/back.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colors.textPrimary,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _isDownloading
+                          ? const SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Center(child: CupertinoActivityIndicator()),
+                            )
+                          : TactileWrapper(
+                              onTap: _isOriginalDownloaded
+                                  ? _handleOpenFile
+                                  : _handleDownload,
+                              builder: (context, isActive) => AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? colors.cardLight
+                                      : colors.cardLight.withValues(alpha: 0),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: SvgPicture.asset(
+                                  _isOriginalDownloaded
+                                      ? 'assets/icons/components/open.svg'
+                                      : 'assets/icons/components/download.svg',
+                                  width: 20,
+                                  height: 20,
+                                  colorFilter: ColorFilter.mode(
+                                    colors.textPrimary,
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            Expanded(child: _buildBody(colors)),
+
+            if (widget.transactionId != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 14, bottom: 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TactileWrapper(
+                      enableHaptics: true,
+                      onTap: _navigateToTransaction,
+                      builder: (context, isActive) => AnimatedContainer(
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeInOut,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isActive ? colors.heroLight : colors.hero,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          "View Transaction",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],

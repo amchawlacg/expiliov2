@@ -265,6 +265,32 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
       }
 
       if (_isEditing) {
+        final existingMemberIds = widget.group!.members
+            .map((m) => m.userId)
+            .toSet();
+        final updatedMemberIds = members.map((m) => m.userId).toSet();
+        final hasAddedMembers = updatedMemberIds.any(
+          (id) => !existingMemberIds.contains(id),
+        );
+        final hasRemovedMembers = existingMemberIds.any(
+          (id) => !updatedMemberIds.contains(id),
+        );
+
+        if ((hasAddedMembers || hasRemovedMembers) &&
+            await _hasUnsettledGroupBalances()) {
+          HapticFeedback.vibrate();
+          if (mounted) {
+            setState(() => _isSubmitting = false);
+            context.showSnackBar(
+              hasAddedMembers
+                  ? "Settle all group balances before adding a member."
+                  : "Settle all group balances before removing a member.",
+              type: SnackBarType.error,
+            );
+          }
+          return;
+        }
+
         // UPDATE Existing Group via LedgerService
         final updatedGroup = widget.group!.copyWith(
           title: title,
@@ -316,27 +342,48 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     }
   }
 
+
   Future<void> _confirmDeleteGroup() async {
     if (!_isEditing || widget.group?.id == null) return;
 
-    final shouldDelete = await AppAlertDialog.show(
+    final myNetBalance = await _ledgerService.getGroupNetBalance(
+      groupId: widget.group!.id!,
+      currentUserId: _currentUserId,
+      currentUserName: _currentUserName,
+    );
+
+    if (myNetBalance.abs() > 0.009) {
+      HapticFeedback.vibrate();
+      if (mounted) {
+        context.showSnackBar(
+          "Settle your balance in this group before exiting.",
+          type: SnackBarType.error,
+        );
+      }
+      return;
+    }
+
+    final shouldExit = await AppAlertDialog.show(
       context,
-      title: "Delete Group?",
+      title: "Exit Group?",
       message:
-          "Are you sure you want to delete this group? All associated shared transactions will be permanently deleted.",
-      confirmText: "Delete",
+          "Are you sure you want to exit ${widget.group!.title}? If you are the last member, the group will be deleted.",
+      confirmText: "Exit Group",
       cancelText: "Cancel",
       isDestructive: true,
     );
 
-    if (shouldDelete == true && mounted) {
+    if (shouldExit == true && mounted) {
       try {
-        await _ledgerService.deleteGroup(widget.group!.id!);
+        await _ledgerService.exitGroup(
+          groupId: widget.group!.id!,
+          userId: _currentUserId,
+        );
         SyncService().processSyncQueue();
 
         if (mounted) {
           context.showSnackBar(
-            "${widget.group!.title} deleted",
+            "Exited ${widget.group!.title}",
             type: SnackBarType.info,
           );
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -344,14 +391,13 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
       } catch (e) {
         if (mounted) {
           context.showSnackBar(
-            "Failed to delete group: $e",
+            "Failed to exit group: $e",
             type: SnackBarType.error,
           );
         }
       }
     }
   }
-
   Future<void> _handleSettleMyShare() async {
     if (!_isEditing || widget.group?.id == null) return;
 
@@ -992,7 +1038,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     );
   }
 
-  Widget _buildEditGroupMembersList() {
+ Widget _buildEditGroupMembersList() {
     final colors = context.colors;
 
     final activeMembers = _currentGroupMembers.where((m) {
@@ -1008,8 +1054,10 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
       return a.displayName.compareTo(b.displayName);
     });
 
+    final List<Widget> cardChildren = [];
+
     if (activeMembers.isEmpty) {
-      return _buildCardContainer([
+      cardChildren.add(
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           child: Center(
@@ -1019,14 +1067,12 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             ),
           ),
         ),
-      ]);
-    }
+      );
+    } else {
+      for (int i = 0; i < activeMembers.length; i++) {
+        if (i > 0) cardChildren.add(_buildDivider());
 
-    return _buildCardContainer(
-      List.generate(activeMembers.length * 2 - 1, (index) {
-        if (index.isOdd) return _buildDivider();
-
-        final member = activeMembers[index ~/ 2];
+        final member = activeMembers[i];
         final isSelf = _isCurrentUser(member.userId, member.displayName);
         final displayName = isSelf
             ? "$_currentUserName (You)"
@@ -1041,81 +1087,132 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                   )
                   ?.avatarId;
 
-        return TactileWrapper(
-          enableHaptics: !isSelf,
-          onTap: isSelf ? null : () => _handleMemberRowTap(member),
-          builder: (context, isActive) => AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isActive && !isSelf
-                  ? colors.cardLight.withValues(alpha: 0.5)
-                  : colors.cardLight.withValues(alpha: 0.0),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.cardLight,
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: AppAvatar(
-                      avatarIndex: memberAvatarId,
-                      fallbackName: member.displayName,
-                      size: 28,
-                      isGroup: false,
+        cardChildren.add(
+          TactileWrapper(
+            enableHaptics: !isSelf,
+            onTap: isSelf ? null : () => _handleMemberRowTap(member),
+            builder: (context, isActive) => AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: isActive && !isSelf
+                    ? colors.cardLight.withValues(alpha: 0.5)
+                    : colors.cardLight.withValues(alpha: 0.0),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: colors.cardLight,
+                      shape: BoxShape.circle,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    displayName,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (!isSelf)
-                  TactileWrapper(
-                    enableHaptics: true,
-                    onTap: () => _handleRemoveGroupMember(member),
-                    builder: (context, isTrashActive) => AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: isTrashActive
-                            ? colors.redLight
-                            : colors.redLight.withValues(alpha: 0),
-                        borderRadius: BorderRadius.circular(999),
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: AppAvatar(
+                        avatarIndex: memberAvatarId,
+                        fallbackName: member.displayName,
+                        size: 28,
+                        isGroup: false,
                       ),
-                      child: SvgPicture.asset(
-                        'assets/icons/components/trash.svg',
-                        width: 18,
-                        height: 18,
-                        colorFilter: ColorFilter.mode(
-                          colors.red,
-                          BlendMode.srcIn,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      displayName,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (!isSelf)
+                    TactileWrapper(
+                      enableHaptics: true,
+                      onTap: () => _handleRemoveGroupMember(member),
+                      builder: (context, isTrashActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: isTrashActive
+                              ? colors.redLight
+                              : colors.redLight.withValues(alpha: 0),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: SvgPicture.asset(
+                          'assets/icons/components/trash.svg',
+                          width: 18,
+                          height: 18,
+                          colorFilter: ColorFilter.mode(
+                            colors.red,
+                            BlendMode.srcIn,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
-      }),
+      }
+    }
+
+    // Bottom "+ Add Member" row inside the card
+    cardChildren.add(_buildDivider());
+    cardChildren.add(
+      TactileWrapper(
+        enableHaptics: true,
+        onTap: _openAddMemberSheet,
+        builder: (context, isActive) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            color: isActive
+                ? colors.cardLight.withValues(alpha: 0.5)
+                : colors.cardLight.withValues(alpha: 0.0),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.hero.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.add_rounded,
+                  size: 20,
+                  color: colors.hero,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Text(
+                "Add Member",
+                style: TextStyle(
+                  color: colors.hero,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
+
+    return _buildCardContainer(cardChildren);
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -1329,7 +1426,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                                         ),
                                       ),
                                       child: SvgPicture.asset(
-                                        'assets/icons/components/trash.svg',
+                                        'assets/icons/components/exit.svg',
                                         width: 20,
                                         height: 20,
                                         colorFilter: ColorFilter.mode(
@@ -1377,7 +1474,6 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-
                 if (_isLoadingContacts)
                   Padding(
                     padding: const EdgeInsets.all(24.0),
@@ -1531,8 +1627,183 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     }
   }
 
+  Future<void> _openAddMemberSheet() async {
+    if (!_isEditing || widget.group?.id == null) return;
+
+    if (await _hasUnsettledGroupBalances()) {
+      HapticFeedback.vibrate();
+      if (mounted) {
+        context.showSnackBar(
+          "Settle all group balances before adding a member.",
+          type: SnackBarType.error,
+        );
+      }
+      return;
+    }
+
+    final availableContacts = _allDeviceContacts
+        .where((c) => !_selectedContactUserIds.contains(c.userId))
+        .toList();
+
+    if (availableContacts.isEmpty) {
+      if (mounted) {
+        context.showSnackBar(
+          "All your contacts are already in this group.",
+          type: SnackBarType.info,
+        );
+      }
+      return;
+    }
+
+    final colors = context.colors;
+
+    await showModalBottomSheet(
+  context: context,
+  backgroundColor: Colors.transparent,
+  elevation: 0,
+  isScrollControlled: true,
+  builder: (sheetCtx) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 16,
+        ),
+        child: Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetCtx).size.height * 0.75,
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.textSecondary.withOpacity(0.4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  "Add Member",
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: availableContacts.length,
+                  separatorBuilder: (_, __) => _buildDivider(),
+                  itemBuilder: (_, index) {
+                    final contact = availableContacts[index];
+                    return TactileWrapper(
+                      enableHaptics: true,
+                      onTap: () {
+                        final now = DateTime.now();
+                        setState(() {
+                          _selectedContactUserIds.add(contact.userId);
+                          _currentGroupMembers.add(
+                            GroupMemberModel(
+                              groupId: widget.group!.id!,
+                              userId: contact.userId,
+                              displayName: contact.displayName,
+                              joinedAt: now,
+                            ),
+                          );
+                        });
+                        Navigator.pop(sheetCtx);
+                      },
+                      builder: (context, isActive) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        color: isActive
+                            ? colors.cardLight.withValues(alpha: 0.5)
+                            : Colors.transparent,
+                        child: Row(
+                          children: [
+                            AppAvatar(
+                              avatarIndex: contact.avatarId,
+                              fallbackName: contact.displayName,
+                              size: 32,
+                              isGroup: false,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                contact.displayName,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.add_circle_outline_rounded,
+                              color: colors.hero,
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  },
+);
+  
+  }
+
+  Future<bool> _hasUnsettledGroupBalances() async {
+    if (!_isEditing || widget.group?.id == null) return false;
+
+    final balancesMap = await _ledgerService.getGroupBalancesMap(
+      widget.group!.id!,
+    );
+    return balancesMap.values.any((balance) => balance.abs() > 0.009);
+  }
+
+
   Future<void> _handleRemoveGroupMember(GroupMemberModel member) async {
     HapticFeedback.selectionClick();
+
+    if (await _hasUnsettledGroupBalances()) {
+      HapticFeedback.vibrate();
+      if (mounted) {
+        context.showSnackBar(
+          "Settle all group balances before removing a member.",
+          type: SnackBarType.error,
+        );
+      }
+      return;
+    }
 
     final shouldRemove = await AppAlertDialog.show(
       context,

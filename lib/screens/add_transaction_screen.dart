@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:expilio_v2/widgets/date_wheel_picker_sheet.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -222,247 +223,18 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> selectDate() async {
-    final colors = context.colors;
-
-    const months = [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-    final years = List.generate(101, (i) => 2000 + i);
-
-    int tempYear = selectedDate.year;
-    int tempMonth = selectedDate.month;
-    int tempDay = selectedDate.day;
-
-    const int yearBase = 12120;
-    const int monthBase = 12000;
-
-    int currentDaysCount = DateUtils.getDaysInMonth(tempYear, tempMonth);
-    int dayBase = (12000 ~/ currentDaysCount) * currentDaysCount;
-
-    final yearController = FixedExtentScrollController(
-      initialItem: yearBase + years.indexOf(tempYear),
-    );
-    final monthController = FixedExtentScrollController(
-      initialItem: monthBase + (tempMonth - 1),
-    );
-    FixedExtentScrollController dayController = FixedExtentScrollController(
-      initialItem: dayBase + (tempDay - 1),
-    );
-
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final daysInCurrentMonth = DateUtils.getDaysInMonth(
-              tempYear,
-              tempMonth,
-            );
-
-            if (daysInCurrentMonth != currentDaysCount) {
-              currentDaysCount = daysInCurrentMonth;
-              if (tempDay > daysInCurrentMonth) tempDay = daysInCurrentMonth;
-              dayBase = (12000 ~/ currentDaysCount) * currentDaysCount;
-              dayController.dispose();
-              dayController = FixedExtentScrollController(
-                initialItem: dayBase + (tempDay - 1),
-              );
-            }
-
-            void updateDate() {
-              if (tempDay > daysInCurrentMonth) tempDay = daysInCurrentMonth;
-              setState(() {
-                selectedDate = DateTime(tempYear, tempMonth, tempDay);
-              });
-            }
-
-            Widget buildInfiniteWheel({
-              required Key key,
-              required FixedExtentScrollController controller,
-              required int moduloCount,
-              required int currentSelectedValue,
-              required String Function(int) labelBuilder,
-              required ValueChanged<int> onSelectedItemChanged,
-            }) {
-              return ListWheelScrollView.useDelegate(
-                key: key,
-                controller: controller,
-                itemExtent: 42,
-                perspective: 0.0001,
-                diameterRatio: 30,
-                physics: const FixedExtentScrollPhysics(),
-                onSelectedItemChanged: onSelectedItemChanged,
-                childDelegate: ListWheelChildBuilderDelegate(
-                  childCount: null,
-                  builder: (context, index) {
-                    final itemVal =
-                        ((index % moduloCount) + moduloCount) % moduloCount;
-                    final isSelected = itemVal == currentSelectedValue;
-
-                    return Center(
-                      child: Text(
-                        labelBuilder(itemVal),
-                        style: TextStyle(
-                          fontSize: isSelected ? 18 : 14,
-                          fontWeight: isSelected
-                              ? FontWeight.w500
-                              : FontWeight.w500,
-                          color: colors.textPrimary.withOpacity(
-                            isSelected ? 1.0 : 0.35,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: colors.textSecondary.withOpacity(0.4),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        "Select Date",
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 280,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              height: 42,
-                              margin: const EdgeInsets.symmetric(horizontal: 8),
-                              decoration: BoxDecoration(
-                                color: colors.iconCircle.withOpacity(0.4),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 2,
-                                  child: buildInfiniteWheel(
-                                    key: const ValueKey('year_wheel'),
-                                    controller: yearController,
-                                    moduloCount: years.length,
-                                    currentSelectedValue: years.indexOf(
-                                      tempYear,
-                                    ),
-                                    labelBuilder: (val) => "${years[val]}",
-                                    onSelectedItemChanged: (index) {
-                                      setModalState(() {
-                                        final val =
-                                            ((index % years.length) +
-                                                years.length) %
-                                            years.length;
-                                        tempYear = years[val];
-                                      });
-                                      updateDate();
-                                    },
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: buildInfiniteWheel(
-                                    key: const ValueKey('month_wheel'),
-                                    controller: monthController,
-                                    moduloCount: 12,
-                                    currentSelectedValue: tempMonth - 1,
-                                    labelBuilder: (val) => months[val],
-                                    onSelectedItemChanged: (index) {
-                                      setModalState(() {
-                                        final val = ((index % 12) + 12) % 12;
-                                        tempMonth = val + 1;
-                                      });
-                                      updateDate();
-                                    },
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: buildInfiniteWheel(
-                                    key: ValueKey(
-                                      'day_wheel_$daysInCurrentMonth',
-                                    ),
-                                    controller: dayController,
-                                    moduloCount: daysInCurrentMonth,
-                                    currentSelectedValue: tempDay - 1,
-                                    labelBuilder: (val) => "${val + 1}",
-                                    onSelectedItemChanged: (index) {
-                                      setModalState(() {
-                                        final val =
-                                            ((index % daysInCurrentMonth) +
-                                                daysInCurrentMonth) %
-                                            daysInCurrentMonth;
-                                        tempDay = val + 1;
-                                      });
-                                      updateDate();
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
+  await showDateWheelPicker(
+    context,
+    initialDate: selectedDate,
+    firstYear: 2000,
+    lastYear: 2100,
+    onDateChanged: (picked) {
+      if (mounted) {
+        setState(() => selectedDate = picked);
+      }
+    },
+  );
+}
 
   Future<List<AttachmentModel>> pickInvoice() async {
     try {
@@ -923,7 +695,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                                   style: TextStyle(
                                     fontSize: 20,
                                     color: colors.hero,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
@@ -950,7 +722,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                                   style: TextStyle(
                                     fontSize: 32,
                                     color: colors.textPrimary,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                   decoration: const InputDecoration(
                                     isDense: true,
@@ -1193,7 +965,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     );
   }
 
-Widget _buildTypeToggle() {
+  Widget _buildTypeToggle() {
     final colors = context.colors;
     const types = ["expense", "income", "transfer"];
     final selectedIndex = types.indexOf(transactionType).clamp(0, 2);
@@ -1250,44 +1022,37 @@ Widget _buildTypeToggle() {
                                 onTap: () {
                                   setState(() => transactionType = type);
                                 },
-                                builder: (context, isActive) =>
-                                    AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      curve: Curves.easeInOut,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? (isActive
-                                                  ? Colors.white.withValues(
-                                                      alpha: 0.14,
-                                                    )
-                                                  : Colors.transparent)
-                                            : (isActive
-                                                  ? colors.cardLight
-                                                  : colors.card),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(
-                                          milliseconds: 150,
-                                        ),
-                                        curve: Curves.easeInOut,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: isSelected
-                                              ? Colors.white
-                                              : colors.textPrimary,
-                                        ),
-                                        child: Text(
-                                          "${type[0].toUpperCase()}${type.substring(1)}",
-                                        ),
-                                      ),
+                                builder: (context, isActive) => AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  curve: Curves.easeInOut,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? (isActive
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.14,
+                                                )
+                                              : Colors.transparent)
+                                        : (isActive
+                                              ? colors.cardLight
+                                              : colors.card),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: const Duration(milliseconds: 150),
+                                    curve: Curves.easeInOut,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : colors.textPrimary,
                                     ),
+                                    child: Text(
+                                      "${type[0].toUpperCase()}${type.substring(1)}",
+                                    ),
+                                  ),
+                                ),
                               ),
                             );
                           }).toList(),
@@ -1303,6 +1068,7 @@ Widget _buildTypeToggle() {
       ),
     );
   }
+
   void showPicker(
     List<String> items,
     Function(String) selected, {
@@ -1316,20 +1082,21 @@ Widget _buildTypeToggle() {
       backgroundColor: Colors.transparent,
       elevation: 0,
       isScrollControlled: true,
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(24),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
             ),
-            child: SafeArea(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1358,13 +1125,13 @@ Widget _buildTypeToggle() {
                   const SizedBox(height: 10),
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.45,
+                      maxHeight: MediaQuery.of(sheetContext).size.height * 0.45,
                     ),
                     child: ListView.builder(
                       shrinkWrap: true,
                       physics: const ClampingScrollPhysics(),
                       itemCount: items.length,
-                      itemBuilder: (context, index) {
+                      itemBuilder: (itemContext, index) {
                         final item = items[index];
                         final isSelected =
                             currentSelected != null &&
@@ -1374,7 +1141,7 @@ Widget _buildTypeToggle() {
                         return InkWell(
                           onTap: () {
                             selected(item);
-                            Navigator.pop(context);
+                            Navigator.pop(sheetContext);
                           },
                           borderRadius: BorderRadius.circular(10),
                           child: Padding(
@@ -1419,4 +1186,5 @@ Widget _buildTypeToggle() {
       },
     );
   }
+
 }

@@ -15,7 +15,7 @@ class AppAlertDialog {
 
     final confirmBaseColor = isDestructive
         ? colors.redLight
-        : colors.heroShadow;
+        : colors.heroBackground;
     final confirmTextColor = isDestructive ? colors.red : colors.hero;
 
     return showDialog<bool>(

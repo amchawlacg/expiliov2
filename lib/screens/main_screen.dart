@@ -196,9 +196,7 @@ class _MainScreenState extends State<MainScreen> {
               height: 22,
               width: 22,
               colorFilter: ColorFilter.mode(
-                (selected || isActive)
-                    ? colors.textPrimary
-                    : colors.textSecondary,
+                selected ? colors.textPrimary : colors.textSecondary,
                 BlendMode.srcIn,
               ),
             ),
@@ -208,9 +206,7 @@ class _MainScreenState extends State<MainScreen> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
-                color: (selected || isActive)
-                    ? colors.textPrimary
-                    : colors.textSecondary,
+                color: selected ? colors.textPrimary : colors.textSecondary,
               ),
             ),
           ],

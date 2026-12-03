@@ -19,6 +19,9 @@ import '../services/sync_service.dart';
 
 import 'profile/ProfileScreen.dart';
 import '../widgets/tactile_wrapper.dart';
+import '../widgets/app_popup_menu.dart';
+
+import '../widgets/date_wheel_picker_sheet.dart';
 
 class TransactionListScreen extends StatefulWidget {
   const TransactionListScreen({super.key});
@@ -322,7 +325,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
   Widget _buildCardContainer(List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         color: context.colors.card,
         borderRadius: BorderRadius.circular(20),
@@ -336,240 +339,51 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       height: 1,
       thickness: 1,
       color: context.colors.cardLight.withValues(alpha: 0.6),
-      indent: 16,
-      endIndent: 16,
+      indent: 12,
+      endIndent: 12,
     );
   }
 
   Future<void> _pickCustomRange() async {
-    final colors = context.colors;
-    DateTime tempFrom =
-        customFromDate ?? DateTime.now().subtract(const Duration(days: 7));
-    DateTime tempTo = customToDate ?? DateTime.now();
-
-    final fromController = TextEditingController(text: _formatDate(tempFrom));
-    final toController = TextEditingController(text: _formatDate(tempTo));
-
-    DateTime? parseDate(String input) {
-      try {
-        final parts = input.trim().split('/');
-        if (parts.length != 3) return null;
-        final day = int.parse(parts[0]);
-        final month = int.parse(parts[1]);
-        final year = int.parse(parts[2]);
-        return DateTime(year, month, day);
-      } catch (_) {
-        return null;
-      }
-    }
-
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: colors.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            Future<void> pickSingleDate(bool isFrom) async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: isFrom ? tempFrom : tempTo,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (picked != null) {
-                setModalState(() {
-                  if (isFrom) {
-                    tempFrom = picked;
-                    fromController.text = _formatDate(picked);
-                  } else {
-                    tempTo = picked;
-                    toController.text = _formatDate(picked);
-                  }
-                });
-              }
-            }
-
-            Widget buildDateInputField({
-              required String label,
-              required TextEditingController controller,
-              required VoidCallback onPickerTap,
-              required ValueChanged<String> onChanged,
-            }) {
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.cardLight,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: controller,
-                            keyboardType: TextInputType.datetime,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              contentPadding: EdgeInsets.zero,
-                              border: InputBorder.none,
-                              hintText: "DD/MM/YYYY",
-                            ),
-                            onChanged: onChanged,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: onPickerTap,
-                          child: Icon(
-                            Icons.edit_calendar_outlined,
-                            size: 18,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Drag Handle Bar
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: colors.textSecondary.withOpacity(0.4),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      Text(
-                        "Custom Date",
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-
-                      // Inputs Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: buildDateInputField(
-                              label: "FROM",
-                              controller: fromController,
-                              onPickerTap: () => pickSingleDate(true),
-                              onChanged: (val) {
-                                final parsed = parseDate(val);
-                                if (parsed != null) tempFrom = parsed;
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: buildDateInputField(
-                              label: "TO",
-                              controller: toController,
-                              onPickerTap: () => pickSingleDate(false),
-                              onChanged: (val) {
-                                final parsed = parseDate(val);
-                                if (parsed != null) tempTo = parsed;
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-
-                      // Apply Button styled like Apply Filter
-                      Center(
-                        child: SizedBox(
-                          width: 140,
-                          height: 38,
-                          child: TactileWrapper(
-                            onTap: () {
-                              final parsedFrom =
-                                  parseDate(fromController.text) ?? tempFrom;
-                              final parsedTo =
-                                  parseDate(toController.text) ?? tempTo;
-
-                              setState(() {
-                                customFromDate = parsedFrom;
-                                customToDate = parsedTo;
-                                selectedRange = "Custom Date";
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            builder: (context, isActive) => AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              curve: Curves.easeInOut,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: isActive ? colors.heroLight : colors.hero,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                "Apply",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+    final result = await showDateRangeWheelPicker(
+      context,
+      initialStartDate:
+          customFromDate ?? DateTime.now().subtract(const Duration(days: 7)),
+      initialEndDate: customToDate ?? DateTime.now(),
+      startLabel: "Start Date",
+      endLabel: "End Date",
     );
+
+    if (result != null && mounted) {
+      setState(() {
+        customFromDate = result.startDate;
+        customToDate = result.endDate;
+        selectedRange = "Custom Date";
+      });
+    }
   }
+
+  void _stepActiveTimeframe(int delta) {
+  PageController? controller;
+  if (selectedRange == "Today") {
+    controller = _dayPageController;
+  } else if (selectedRange == "This Month") {
+    controller = _monthPageController;
+  } else if (selectedRange == "This Year") {
+    controller = _yearPageController;
+  }
+
+  if (controller == null || !controller.hasClients) return;
+
+  final currentPage = (controller.page ?? controller.initialPage).round();
+  final targetPage = currentPage + delta;
+
+  controller.animateToPage(
+    targetPage,
+    duration: const Duration(milliseconds: 280),
+    curve: Curves.easeOutCubic,
+  );
+}
 
   void _openFilterSheet() async {
     final colors = context.colors;
@@ -610,25 +424,26 @@ class TransactionListScreenState extends State<TransactionListScreen> {
               categoryDisplayText = "${tempCategories.length} selected";
             }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-              ),
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: SafeArea(
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -679,38 +494,16 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                               onTap: () async {
                                 final renderBox =
                                     profileCtx.findRenderObject() as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
 
-                                final position = RelativeRect.fromRect(
-                                  Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  ),
-                                  Offset.zero & overlay.size,
-                                );
-
-                                final selected = await showMenu<String>(
+                                final selected =
+                                    await showAppPopupMenu<String>(
                                   context: context,
-                                  color: colors.card,
-                                  elevation: 6,
+                                  anchorContext: profileCtx,
+                                  borderRadius: 14,
                                   constraints: BoxConstraints(
                                     minWidth: renderBox.size.width,
                                     maxWidth: renderBox.size.width,
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  position: position,
                                   items: profileOptions.map((opt) {
                                     final isSelected = opt == tempProfileFilter;
                                     return PopupMenuItem<String>(
@@ -801,39 +594,16 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                               onTap: () async {
                                 final renderBox =
                                     fieldCtx.findRenderObject() as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
 
-                                final position = RelativeRect.fromRect(
-                                  Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  ),
-                                  Offset.zero & overlay.size,
-                                );
-
-                                await showMenu<void>(
+                                await showAppPopupMenu<void>(
                                   context: context,
-                                  color: colors.card,
-                                  elevation: 6,
+                                  anchorContext: fieldCtx,
+                                  borderRadius: 14,
                                   constraints: BoxConstraints(
                                     minWidth: renderBox.size.width,
                                     maxWidth: renderBox.size.width,
                                     maxHeight: 280,
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  position: position,
                                   items: [
                                     PopupMenuItem<void>(
                                       enabled: false,
@@ -1045,38 +815,16 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                               onTap: () async {
                                 final renderBox =
                                     typeCtx.findRenderObject() as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
 
-                                final position = RelativeRect.fromRect(
-                                  Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  ),
-                                  Offset.zero & overlay.size,
-                                );
-
-                                final selected = await showMenu<String>(
+                                final selected =
+                                    await showAppPopupMenu<String>(
                                   context: context,
-                                  color: colors.card,
-                                  elevation: 6,
+                                  anchorContext: typeCtx,
+                                  borderRadius: 14,
                                   constraints: BoxConstraints(
                                     minWidth: renderBox.size.width,
                                     maxWidth: renderBox.size.width,
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  position: position,
                                   items: typeOptions.map((opt) {
                                     final isSelected = opt == tempTypeFilter;
                                     return PopupMenuItem<String>(
@@ -1272,13 +1020,13 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       color: isActive
-                                          ? colors.secondaryLight
-                                          : colors.secondary,
+                                          ? colors.cardLight.withValues(
+                                              alpha: 0.7,
+                                            )
+                                          : colors.cardLight,
                                       borderRadius: BorderRadius.circular(999),
                                       border: Border.all(
-                                        color: colors.cardLight.withValues(
-                                          alpha: isActive ? 1.0 : 0.8,
-                                        ),
+                                        color: colors.cardLight,
                                         width: 1.0,
                                       ),
                                     ),
@@ -1323,8 +1071,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
                                     setState(() {
                                       selectedTypeFilter = tempTypeFilter;
-                                      selectedProfileFilter =
-                                          tempProfileFilter;
+                                      selectedProfileFilter = tempProfileFilter;
                                       selectedCategories = tempCategories;
                                       minAmountFilter = parsedMin;
                                       maxAmountFilter = parsedMax;
@@ -1334,24 +1081,28 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                                   },
                                   builder: (context, isActive) =>
                                       AnimatedContainer(
-                                    duration: const Duration(milliseconds: 150),
-                                    curve: Curves.easeInOut,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: isActive
-                                          ? colors.heroLight
-                                          : colors.hero,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Text(
-                                      "Apply",
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
+                                        duration: const Duration(
+                                          milliseconds: 150,
+                                        ),
+                                        curve: Curves.easeInOut,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: isActive
+                                              ? colors.heroLight
+                                              : colors.hero,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          "Apply",
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
                                 ),
                               ),
                             ),
@@ -1382,19 +1133,21 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(24),
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
           ),
-          child: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(24),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1468,7 +1221,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       ),
     );
   }
-
+  
   Widget _buildHorizontalDays() {
     final colors = context.colors;
     final now = DateTime.now();
@@ -1596,6 +1349,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
       ),
     );
   }
+
   Widget _buildHorizontalYears() {
     final colors = context.colors;
 
@@ -1725,35 +1479,9 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       return TactileWrapper(
                         enableHaptics: true,
                         onTap: () async {
-                          final renderBox =
-                              buttonContext.findRenderObject() as RenderBox;
-                          final overlay =
-                              Navigator.of(
-                                    context,
-                                  ).overlay!.context.findRenderObject()
-                                  as RenderBox;
-
-                          final target = Rect.fromPoints(
-                            renderBox.localToGlobal(
-                              Offset.zero,
-                              ancestor: overlay,
-                            ),
-                            renderBox.localToGlobal(
-                              renderBox.size.bottomRight(Offset.zero),
-                              ancestor: overlay,
-                            ),
-                          );
-
-                          final selected = await showMenu<String>(
+                          final selected = await showAppPopupMenu<String>(
                             context: context,
-                            color: colors.card,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            position: RelativeRect.fromRect(
-                              target,
-                              Offset.zero & overlay.size,
-                            ),
+                            anchorContext: buttonContext,
                             items: rangeOptions.map((String value) {
                               final isSelected = value == selectedRange;
                               return PopupMenuItem<String>(
@@ -1904,7 +1632,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       style: TextStyle(
                         fontSize: 20,
                         color: colors.textPrimary,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -1913,7 +1641,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                   totalAmount.abs().toStringAsFixed(2),
                   style: TextStyle(
                     fontSize: 32,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w600,
                     color: colors.textPrimary,
                   ),
                 ),
@@ -1927,52 +1655,64 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
             // 3. Transaction List
             Expanded(
-              child: currentList.isEmpty
-                  ? Center(
-                      child: Text(
-                        "No transactions in this period",
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    )
-                  : SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.only(top: 4, bottom: 0),
-                      child: _buildCardContainer(
-                        List.generate(currentList.length * 2 - 1, (index) {
-                          if (index.isOdd) {
-                            return _buildDivider();
-                          }
-                          final itemIndex = index ~/ 2;
-                          final transaction = currentList[itemIndex];
-                          return TransactionCard(
-                            transaction: transaction,
-                            baseCurrency: activeCurrencyCode,
-                            currencyRate: activeCurrencyRate,
-                            onTap: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => AddTransactionScreen(
-                                    transaction: transaction,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragEnd: (details) {
+                  final velocity = details.primaryVelocity;
+                  if (velocity == null || velocity.abs() < 300) return;
+
+                  // Swipe left (negative velocity) -> next period (+1)
+                  // Swipe right (positive velocity) -> previous period (-1)
+                  _stepActiveTimeframe(velocity < 0 ? 1 : -1);
+                },
+                child: currentList.isEmpty
+                    ? Center(
+                        child: Text(
+                          "No transactions in this period",
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.only(top: 4, bottom: 0),
+                        child: _buildCardContainer(
+                          List.generate(currentList.length * 2 - 1, (index) {
+                            if (index.isOdd) {
+                              return _buildDivider();
+                            }
+                            final itemIndex = index ~/ 2;
+                            final transaction = currentList[itemIndex];
+                            return TransactionCard(
+                              transaction: transaction,
+                              baseCurrency: activeCurrencyCode,
+                              currencyRate: activeCurrencyRate,
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => AddTransactionScreen(
+                                      transaction: transaction,
+                                    ),
                                   ),
-                                ),
-                              );
-                              loadTransactions();
-                            },
-                            onDelete: () async {
-                              await transactionService.deleteTransaction(
-                                transaction.id!,
-                              );
-                              loadTransactions();
-                            },
-                          );
-                        }),
+                                );
+                                loadTransactions();
+                              },
+                              onDelete: () async {
+                                await transactionService.deleteTransaction(
+                                  transaction.id!,
+                                );
+                                loadTransactions();
+                              },
+                            );
+                          }),
+                        ),
                       ),
-                    ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
 }

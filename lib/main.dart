@@ -1,5 +1,5 @@
 import 'dart:io' show Platform, Process;
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show PlatformDispatcher, PointerDeviceKind;
 import 'package:expilio_v2/services/auth_service.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -25,6 +25,20 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 // App Lock Gate import
 import 'widgets/app_lock_gate.dart';
+
+final ValueNotifier<List<String>> debugAuthLogs = ValueNotifier<List<String>>([]);
+
+void logAuthDebug(String msg) {
+  final now = DateTime.now().toIso8601String().substring(11, 23);
+  final line = '[$now] $msg';
+  debugPrint(line);
+  debugAuthLogs.value = [...debugAuthLogs.value, line];
+}
+
+void logErrorOnScreen(String source, Object error, [StackTrace? stack]) {
+  final shortStack = stack?.toString().split('\n').take(2).join(' | ') ?? '';
+  logAuthDebug('ERROR [$source]: $error${shortStack.isNotEmpty ? ' ($shortStack)' : ''}');
+}
 
 /// -------------------------------------------------------------
 /// DEV TESTING HELPER:
@@ -76,10 +90,22 @@ Future<void> devResetAllAppData() async {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    logErrorOnScreen('FlutterError', details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    logErrorOnScreen('AsyncError', error, stack);
+    return true;
+  };
 
   await PreferencesService.initTheme();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-
+  final localSession = await DatabaseHelper.instance.getActiveUserSession();
+  logAuthDebug(
+    'Init done. currentUser=${FirebaseAuth.instance.currentUser?.uid}, '
+    'sqliteUser=${localSession?['id']}',
+  );
   // -------------------------------------------------------------
   // 💳 REVENUECAT SUBSCRIPTIONS INIT (iOS & Android only)
   // -------------------------------------------------------------
@@ -100,12 +126,28 @@ void main() async {
 
   FcmService().initializeForegroundListeners();
 
+  bool didBootstrapOnAuth = false;
+  final authBootstrapSyncService = SyncService();
+
   FirebaseAuth.instance.authStateChanges().listen((User? user) {
-    if (user != null) {
-      FcmService().registerDeviceToken(user.uid);
-      if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
-        SubscriptionService.instance.logInUser(user.uid);
-      }
+    logAuthDebug('authStateChanges listener fired: uid=${user?.uid}');
+    if (user == null) return;
+
+    FcmService().registerDeviceToken(user.uid);
+    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+      SubscriptionService.instance.logInUser(user.uid);
+    }
+
+    if (!didBootstrapOnAuth && !SyncService.isInitialHydrating.value) {
+      didBootstrapOnAuth = true;
+      Future.microtask(() async {
+        try {
+          await authBootstrapSyncService.bootstrapUserSessionIfEmpty(user.uid);
+          await authBootstrapSyncService.processSyncQueue();
+        } catch (e) {
+          logErrorOnScreen('AuthBootstrap', e);
+        }
+      });
     }
   });
 
@@ -145,18 +187,7 @@ void main() async {
   // 1. Launch the UI immediately
   runApp(const MyApp());
 
-  // 2. Perform background bootstrap AFTER the app is visible
-  final currentUser = FirebaseAuth.instance.currentUser;
-  if (currentUser != null) {
-    Future.microtask(() async {
-      try {
-        await syncService.bootstrapUserSessionIfEmpty(currentUser.uid);
-        await syncService.processSyncQueue();
-      } catch (e) {
-        debugPrint('⚠️ [SYNC] Background sync error: $e');
-      }
-    });
-  }
+  
 }
 
 class MyApp extends StatelessWidget {
@@ -213,6 +244,10 @@ class MyApp extends StatelessWidget {
                   return StreamBuilder<User?>(
                     stream: FirebaseAuth.instance.authStateChanges(),
                     builder: (context, snapshot) {
+                      logAuthDebug(
+                        'Stream state=${snapshot.connectionState}, hasData=${snapshot.hasData}, '
+                        'uid=${snapshot.data?.uid}, postSignIn=$isPostSignIn, hydrating=$isHydrating',
+                      );
                       if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Scaffold(
                           body: Center(child: CircularProgressIndicator()),

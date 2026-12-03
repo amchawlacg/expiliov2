@@ -501,8 +501,9 @@ Future<void> sendMessage({
                                           crossFadeState: _showStarterPrompts
                                               ? CrossFadeState.showSecond
                                               : CrossFadeState.showFirst,
-                                          // 1. FIRST CHILD: Clean trigger button
-                                          firstChild: Center(
+                                          // 1. FIRST CHILD: Trigger pill matching prompt pills
+                                          firstChild: Align(
+                                            alignment: Alignment.centerLeft,
                                             child: TactileWrapper(
                                               enableHaptics: true,
                                               onTap: () {
@@ -517,7 +518,7 @@ Future<void> sendMessage({
                                                     ),
                                                     padding:
                                                         const EdgeInsets.symmetric(
-                                                          horizontal: 16,
+                                                          horizontal: 14,
                                                           vertical: 10,
                                                         ),
                                                     decoration: BoxDecoration(
@@ -528,13 +529,12 @@ Future<void> sendMessage({
                                                           : context.colors.card,
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                            20,
+                                                            16,
                                                           ),
                                                       border: Border.all(
-                                                        color: Colors.black
-                                                            .withValues(
-                                                              alpha: 0.08,
-                                                            ),
+                                                        color: context
+                                                            .colors
+                                                            .cardLight,
                                                         width: 1,
                                                       ),
                                                     ),
@@ -545,10 +545,10 @@ Future<void> sendMessage({
                                                         Icon(
                                                           Icons
                                                               .tips_and_updates_outlined,
-                                                          size: 16,
+                                                          size: 15,
                                                           color: context
                                                               .colors
-                                                              .hero,
+                                                              .textSecondary,
                                                         ),
                                                         const SizedBox(
                                                           width: 8,
@@ -560,8 +560,6 @@ Future<void> sendMessage({
                                                                 .colors
                                                                 .textPrimary,
                                                             fontSize: 13,
-                                                            fontWeight:
-                                                                FontWeight.w600,
                                                           ),
                                                         ),
                                                         const SizedBox(
@@ -570,7 +568,7 @@ Future<void> sendMessage({
                                                         Icon(
                                                           Icons
                                                               .keyboard_arrow_down_rounded,
-                                                          size: 18,
+                                                          size: 16,
                                                           color: context
                                                               .colors
                                                               .textSecondary,

@@ -292,28 +292,20 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
   // --- Dynamic QR Code Dialog ---
   void _showFullScreenQrDialog() {
     final colors = context.colors;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color qrForeground = isDark ? Colors.white : Colors.black;
 
     showDialog(
       context: context,
       barrierColor: Colors.black87,
       builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
+        backgroundColor: colors.card,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(maxWidth: 360),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.25),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -324,111 +316,107 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                     "My QR Code",
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontSize: 18,
+                      fontSize: 17,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      color: colors.textSecondary,
+                  TactileWrapper(
+                    enableHaptics: true,
+                    onTap: () => Navigator.pop(ctx),
+                    builder: (context, isActive) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isActive
+                            ? colors.cardLight
+                            : colors.cardLight.withValues(alpha: 0),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: SvgPicture.asset(
+                        'assets/icons/components/close.svg',
+                        width: 20,
+                        height: 20,
+                        colorFilter: ColorFilter.mode(
+                          colors.textPrimary,
+                          BlendMode.srcIn,
+                        ),
+                      ),
                     ),
-                    splashRadius: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   "Have your contact scan this to connect instantly",
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
-              // Generated QR Code
-              Container(
-                width: 260,
-                height: 260,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.06),
-                      blurRadius: 18,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+              // Generated QR Code without an outer card/box container
+              QrImageView(
+                data: _rawShareCode.isNotEmpty ? _rawShareCode : "000000",
+                version: QrVersions.auto,
+                size: 210.0,
+                gapless: false,
+                eyeStyle: QrEyeStyle(
+                  eyeShape: QrEyeShape.square,
+                  color: qrForeground,
                 ),
-                child: Center(
-                  child: QrImageView(
-                    data: _rawShareCode.isNotEmpty ? _rawShareCode : "000000",
-                    version: QrVersions.auto,
-                    size: 220.0,
-                    gapless: false,
-                    eyeStyle: const QrEyeStyle(
-                      eyeShape: QrEyeShape.square,
-                      color: Colors.black,
-                    ),
-                    dataModuleStyle: const QrDataModuleStyle(
-                      dataModuleShape: QrDataModuleShape.square,
-                      color: Colors.black,
-                    ),
-                  ),
+                dataModuleStyle: QrDataModuleStyle(
+                  dataModuleShape: QrDataModuleShape.square,
+                  color: qrForeground,
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
 
-              TactileWrapper(
-                enableHaptics: true,
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: _myShareCode));
-                  context.showSnackBar(
-                    "Share code copied to clipboard",
-                    type: SnackBarType.info,
-                    duration: const Duration(seconds: 2),
-                  );
-                },
-                builder: (context, isActive) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _myShareCode,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.4,
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? colors.cardLight.withValues(alpha: 0.7)
-                        : colors.cardLight,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _myShareCode,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.4,
+                  const SizedBox(width: 6),
+                  TactileWrapper(
+                    enableHaptics: true,
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: _myShareCode));
+                      context.showSnackBar(
+                        "Share code copied to clipboard",
+                        type: SnackBarType.info,
+                        duration: const Duration(seconds: 2),
+                      );
+                    },
+                    builder: (context, isActive) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isActive
+                            ? colors.cardLight
+                            : colors.cardLight.withValues(alpha: 0),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: SvgPicture.asset(
+                        'assets/profile/copy.svg',
+                        width: 18,
+                        height: 18,
+                        colorFilter: ColorFilter.mode(
+                          colors.textPrimary,
+                          BlendMode.srcIn,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.copy_rounded,
-                        size: 16,
-                        color: colors.textSecondary,
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -704,239 +692,186 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // 1. Live Camera Scanner Box
-                          Center(
-                            child: Container(
-                              width: 210,
-                              height: 210,
-                              decoration: BoxDecoration(
-                                color: colors.card,
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                  color: colors.cardLight.withValues(
-                                    alpha: 0.8,
-                                  ),
-                                  width: 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(23),
-                                child: Stack(
-                                  children: [
-                                    // Camera Stream
-                                    // Inside your viewfinder Stack:
-                                    MobileScanner(
-                                      controller: _scannerController,
-                                      onDetect: (capture) {
-                                        if (_isProcessingScan) return;
-                                        final List<Barcode> barcodes =
-                                            capture.barcodes;
-                                        for (final barcode in barcodes) {
-                                          final rawValue = barcode.rawValue;
-                                          if (rawValue != null &&
-                                              rawValue.isNotEmpty) {
-                                            _isProcessingScan = true;
-                                            HapticFeedback.mediumImpact();
-                                            _fillCodeFromScan(rawValue);
-                                            Future.delayed(
-                                              const Duration(seconds: 2),
-                                              () {
-                                                if (mounted)
-                                                  _isProcessingScan = false;
-                                              },
-                                            );
-                                            break;
-                                          }
-                                        }
-                                      },
-                                      errorBuilder: (context, error) {
-                                        debugPrint(
-                                          '🚨 CAMERA ERROR: ${error.errorCode} | ${error.errorDetails?.message}',
-                                        ); // 👈 ADD THIS
+Container(
+  width: double.infinity,
+  height: 250,
+  decoration: BoxDecoration(
+    color: colors.card,
+    borderRadius: BorderRadius.circular(24),
+    border: Border.all(
+      color: colors.cardLight.withValues(
+        alpha: 0.8,
+      ),
+      width: 1,
+    ),
+  ),
+  child: ClipRRect(
+    borderRadius: BorderRadius.circular(23),
+    child: Stack(
+      children: [
+        // Camera Stream
+        MobileScanner(
+          controller: _scannerController,
+          onDetect: (capture) {
+            if (_isProcessingScan) return;
+            final List<Barcode> barcodes = capture.barcodes;
+            for (final barcode in barcodes) {
+              final rawValue = barcode.rawValue;
+              if (rawValue != null && rawValue.isNotEmpty) {
+                _isProcessingScan = true;
+                HapticFeedback.mediumImpact();
+                _fillCodeFromScan(rawValue);
+                Future.delayed(
+                  const Duration(seconds: 2),
+                  () {
+                    if (mounted) _isProcessingScan = false;
+                  },
+                );
+                break;
+              }
+            }
+          },
+          errorBuilder: (context, error) {
+            debugPrint(
+              '🚨 CAMERA ERROR: ${error.errorCode} | ${error.errorDetails?.message}',
+            );
 
-                                        final bool isPermissionDenied =
-                                            error.errorCode ==
-                                            MobileScannerErrorCode
-                                                .permissionDenied;
+            final bool isPermissionDenied =
+                error.errorCode ==
+                MobileScannerErrorCode.permissionDenied;
 
-                                        return Center(
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 16.0,
-                                              vertical: 8.0,
-                                            ),
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                SvgPicture.asset(
-                                                  'assets/icons/components/scan_qr.svg',
-                                                  width: 32,
-                                                  height: 32,
-                                                  colorFilter: ColorFilter.mode(
-                                                    colors.textSecondary
-                                                        .withOpacity(0.5),
-                                                    BlendMode.srcIn,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 8),
-                                                Text(
-                                                  isPermissionDenied
-                                                      ? "Camera permission is denied"
-                                                      : "Unable to start camera",
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    color: colors.textSecondary,
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                                if (isPermissionDenied) ...[
-                                                  const SizedBox(height: 10),
-                                                  TactileWrapper(
-                                                    enableHaptics: true,
-                                                    onTap: () =>
-                                                        _showSettingsExplanationDialog(
-                                                          context,
-                                                        ),
-                                                    builder:
-                                                        (
-                                                          context,
-                                                          isActive,
-                                                        ) => AnimatedContainer(
-                                                          duration:
-                                                              const Duration(
-                                                                milliseconds:
-                                                                    150,
-                                                              ),
-                                                          padding:
-                                                              const EdgeInsets.symmetric(
-                                                                horizontal: 12,
-                                                                vertical: 6,
-                                                              ),
-                                                          decoration: BoxDecoration(
-                                                            color: isActive
-                                                                ? colors
-                                                                      .heroLight
-                                                                : colors.hero,
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  8,
-                                                                ),
-                                                          ),
-                                                          child: const Text(
-                                                            "Open Settings",
-                                                            style: TextStyle(
-                                                              color:
-                                                                  Colors.white,
-                                                              fontSize: 11,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-
-                                    // Gallery Picker Button (Top-Left)
-                                    Positioned(
-                                      top: 10,
-                                      left: 10,
-                                      child: TactileWrapper(
-                                        enableHaptics: true,
-                                        onTap: _pickImageFromGallery,
-                                        builder: (context, isActive) =>
-                                            AnimatedContainer(
-                                              duration: const Duration(
-                                                milliseconds: 150,
-                                              ),
-                                              padding: const EdgeInsets.all(6),
-                                              decoration: BoxDecoration(
-                                                color: isActive
-                                                    ? Colors.black.withValues(
-                                                        alpha: 0.65,
-                                                      )
-                                                    : Colors.black.withValues(
-                                                        alpha: 0.4,
-                                                      ),
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: const Icon(
-                                                Icons.photo_library_rounded,
-                                                color: Colors.white,
-                                                size: 16,
-                                              ),
-                                            ),
-                                      ),
-                                    ),
-
-                                    // Torch / Flash Button (Top-Right)
-                                    Positioned(
-                                      top: 10,
-                                      right: 10,
-                                      child: ValueListenableBuilder<MobileScannerState>(
-                                        valueListenable: _scannerController,
-                                        builder: (context, state, child) {
-                                          final isTorchOn =
-                                              state.torchState == TorchState.on;
-                                          return TactileWrapper(
-                                            enableHaptics: true,
-                                            onTap: () => _scannerController
-                                                .toggleTorch(),
-                                            builder: (context, isActive) =>
-                                                AnimatedContainer(
-                                                  duration: const Duration(
-                                                    milliseconds: 150,
-                                                  ),
-                                                  padding: const EdgeInsets.all(
-                                                    6,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: isTorchOn
-                                                        ? (isActive
-                                                              ? colors.heroLight
-                                                              : colors.hero
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.85,
-                                                                    ))
-                                                        : (isActive
-                                                              ? Colors.black
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.65,
-                                                                    )
-                                                              : Colors.black
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.4,
-                                                                    )),
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                  child: Icon(
-                                                    isTorchOn
-                                                        ? Icons.flash_on_rounded
-                                                        : Icons
-                                                              .flash_off_rounded,
-                                                    color: Colors.white,
-                                                    size: 16,
-                                                  ),
-                                                ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16.0,
+                  vertical: 8.0,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SvgPicture.asset(
+                      'assets/icons/components/scan_qr.svg',
+                      width: 32,
+                      height: 32,
+                      colorFilter: ColorFilter.mode(
+                        colors.textSecondary.withOpacity(0.5),
+                        BlendMode.srcIn,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      isPermissionDenied
+                          ? "Camera permission is denied"
+                          : "Unable to start camera",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (isPermissionDenied) ...[
+                      const SizedBox(height: 10),
+                      TactileWrapper(
+                        enableHaptics: true,
+                        onTap: () => _showSettingsExplanationDialog(
+                          context,
+                        ),
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? colors.heroLight
+                                : colors.hero,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            "Open Settings",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
 
+        // Gallery Picker Button (Top-Left)
+        Positioned(
+          top: 10,
+          left: 10,
+          child: TactileWrapper(
+            enableHaptics: true,
+            onTap: _pickImageFromGallery,
+            builder: (context, isActive) => AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? Colors.black.withValues(alpha: 0.65)
+                    : Colors.black.withValues(alpha: 0.4),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.photo_library_rounded,
+                color: Colors.white,
+                size: 16,
+              ),
+            ),
+          ),
+        ),
+
+        // Torch / Flash Button (Top-Right)
+        Positioned(
+          top: 10,
+          right: 10,
+          child: ValueListenableBuilder<MobileScannerState>(
+            valueListenable: _scannerController,
+            builder: (context, state, child) {
+              final isTorchOn = state.torchState == TorchState.on;
+              return TactileWrapper(
+                enableHaptics: true,
+                onTap: () => _scannerController.toggleTorch(),
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: isTorchOn
+                        ? (isActive
+                            ? colors.heroLight
+                            : colors.hero.withValues(alpha: 0.85))
+                        : (isActive
+                            ? Colors.black.withValues(alpha: 0.65)
+                            : Colors.black.withValues(alpha: 0.4)),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isTorchOn
+                        ? Icons.flash_on_rounded
+                        : Icons.flash_off_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  ),
+),
                           const SizedBox(height: 20),
 
                           // 2. OR Divider
@@ -1201,7 +1136,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                 width: 100,
                                 height: 38,
                                 child: TactileWrapper(
-                                  enableHaptics: true,
+                                  enableHaptics: canSubmit,
                                   onTap: canSubmit ? _submitConnect : null,
                                   builder: (context, isActive) =>
                                       AnimatedContainer(
@@ -1212,18 +1147,19 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(
                                           color: !canSubmit
-                                              ? (Color.lerp(
-                                                      colors.cardLight,
-                                                      Colors.black,
-                                                      0.15,
-                                                    ) ??
-                                                    colors.cardLight)
+                                              ? colors.cardLight
                                               : (isActive
                                                     ? colors.heroLight
                                                     : colors.hero),
                                           borderRadius: BorderRadius.circular(
                                             999,
                                           ),
+                                          border: !canSubmit
+                                              ? Border.all(
+                                                  color: colors.cardLight,
+                                                  width: 1.0,
+                                                )
+                                              : null,
                                         ),
                                         child: _isConnecting
                                             ? const SizedBox(
@@ -1235,10 +1171,12 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                                       color: Colors.white,
                                                     ),
                                               )
-                                            : const Text(
+                                            : Text(
                                                 "Save",
                                                 style: TextStyle(
-                                                  color: Colors.white,
+                                                  color: !canSubmit
+                                                      ? colors.textPrimary
+                                                      : Colors.white,
                                                   fontWeight: FontWeight.w600,
                                                   fontSize: 13,
                                                 ),

@@ -96,6 +96,13 @@ class LedgerService {
     return await _database.deleteGroup(id);
   }
 
+  Future<int> exitGroup({
+    required String groupId,
+    required String userId,
+  }) async {
+    return await _database.exitGroup(groupId: groupId, userId: userId);
+  }
+
   Future<int> addMemberToGroup({
     required String groupId,
     required String userId,

@@ -114,7 +114,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     primary: Color(0xff7BC000),
     hero: Color.fromARGB(255, 0, 111, 208),
     heroLight: Color.fromARGB(255, 0, 126, 222),///heroLight: Color.fromARGB(255, 92, 184, 255),
-    heroShadow: Color.fromARGB(255, 216, 194, 255),
+    heroShadow: Colors.orange,//Color.fromARGB(255, 216, 194, 255),
     heroBackground: Color.fromARGB(255, 41, 44, 110),
     secondaryLight: Color.fromARGB(255, 59, 59, 59),
     secondary: Color(0xff2a2a2a),
@@ -157,7 +157,7 @@ class AppColorScheme extends ThemeExtension<AppColorScheme> {
     primary: Color(0xff5C940D),
     hero: Color(0xFF0088FF),
     heroLight: Color(0xFF007EDE),//heroLight: Color.fromARGB(255, 92, 184, 255),
-    heroShadow: Color.fromARGB(255, 216, 194, 255),
+    heroShadow: Colors.orange,//Color(0xFFD3E2EE),
     heroBackground:  Color.fromARGB(255, 203, 232, 255),
     secondary: Color.fromARGB(255, 182, 187, 191),
     secondaryLight: Color.fromARGB(255, 242, 242, 247), //same as card

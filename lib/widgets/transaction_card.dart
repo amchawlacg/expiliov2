@@ -26,7 +26,6 @@ class TransactionCard extends StatefulWidget {
 }
 
 class _TransactionCardState extends State<TransactionCard> {
-
   Color _getAmountColor(BuildContext context, String type) {
     final colors = context.colors;
     switch (type.toLowerCase()) {
@@ -115,7 +114,7 @@ class _TransactionCardState extends State<TransactionCard> {
       builder: (context, isActive) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         decoration: BoxDecoration(
           color: isActive
               ? colors.cardLight.withValues(alpha: 0.5)
@@ -134,7 +133,7 @@ class _TransactionCardState extends State<TransactionCard> {
               fit: BoxFit.contain,
               colorFilter: ColorFilter.mode(categoryColor, BlendMode.srcIn),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,10 +152,14 @@ class _TransactionCardState extends State<TransactionCard> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Icon(
-                        Icons.calendar_today,
-                        size: 12,
-                        color: colors.textSecondary,
+                      SvgPicture.asset(
+                        'assets/icons/calendar.svg',
+                        width: 12,
+                        height: 12,
+                        colorFilter: ColorFilter.mode(
+                          colors.textSecondary,
+                          BlendMode.srcIn,
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -203,7 +206,7 @@ class _TransactionCardState extends State<TransactionCard> {
                       context,
                       transaction.transactionType,
                     ),
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w500,
                     fontSize: 13,
                   ),
                 ),

@@ -16,6 +16,7 @@ import '../widgets/invoice_detail_viewer.dart';
 import '../database/database_helper.dart';
 import '../services/sync_service.dart';
 import '../widgets/tactile_wrapper.dart';
+import '../widgets/app_popup_menu.dart';
 
 enum InvoiceGroupBy {
   date('Date'),
@@ -379,37 +380,14 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                         onTap: () async {
                           final renderBox =
                               tileCtx.findRenderObject() as RenderBox;
-                          final overlay =
-                              Navigator.of(
-                                    context,
-                                  ).overlay!.context.findRenderObject()
-                                  as RenderBox;
 
-                          final target = Rect.fromPoints(
-                            renderBox.localToGlobal(
-                              Offset.zero,
-                              ancestor: overlay,
-                            ),
-                            renderBox.localToGlobal(
-                              renderBox.size.bottomRight(Offset.zero),
-                              ancestor: overlay,
-                            ),
-                          );
-
-                          final chosen = await showMenu<String>(
+                          final chosen = await showAppPopupMenu<String>(
                             context: context,
-                            color: colors.card,
-                            elevation: 6,
+                            anchorContext: tileCtx,
+                            borderRadius: 14,
                             constraints: BoxConstraints(
                               minWidth: renderBox.size.width,
                               maxWidth: renderBox.size.width,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            position: RelativeRect.fromRect(
-                              target,
-                              Offset.zero & overlay.size,
                             ),
                             items: options.map((opt) {
                               final isSelected = opt == value;
@@ -477,25 +455,26 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
               );
             }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-              ),
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: SafeArea(
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -563,39 +542,16 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                               onTap: () async {
                                 final renderBox =
                                     payCtx.findRenderObject() as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
 
-                                final position = RelativeRect.fromRect(
-                                  Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  ),
-                                  Offset.zero & overlay.size,
-                                );
-
-                                await showMenu<void>(
+                                await showAppPopupMenu<void>(
                                   context: context,
-                                  color: colors.card,
-                                  elevation: 6,
+                                  anchorContext: payCtx,
+                                  borderRadius: 14,
                                   constraints: BoxConstraints(
                                     minWidth: renderBox.size.width,
                                     maxWidth: renderBox.size.width,
                                     maxHeight: 280,
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  position: position,
                                   items: [
                                     PopupMenuItem<void>(
                                       enabled: false,
@@ -757,39 +713,16 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                               onTap: () async {
                                 final renderBox =
                                     catCtx.findRenderObject() as RenderBox;
-                                final overlay =
-                                    Navigator.of(
-                                          context,
-                                        ).overlay!.context.findRenderObject()
-                                        as RenderBox;
 
-                                final position = RelativeRect.fromRect(
-                                  Rect.fromPoints(
-                                    renderBox.localToGlobal(
-                                      Offset.zero,
-                                      ancestor: overlay,
-                                    ),
-                                    renderBox.localToGlobal(
-                                      renderBox.size.bottomRight(Offset.zero),
-                                      ancestor: overlay,
-                                    ),
-                                  ),
-                                  Offset.zero & overlay.size,
-                                );
-
-                                await showMenu<void>(
+                                await showAppPopupMenu<void>(
                                   context: context,
-                                  color: colors.card,
-                                  elevation: 6,
+                                  anchorContext: catCtx,
+                                  borderRadius: 14,
                                   constraints: BoxConstraints(
                                     minWidth: renderBox.size.width,
                                     maxWidth: renderBox.size.width,
                                     maxHeight: 280,
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  position: position,
                                   items: [
                                     PopupMenuItem<void>(
                                       enabled: false,
@@ -962,13 +895,13 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       color: isActive
-                                          ? colors.secondaryLight
-                                          : colors.secondary,
+                                          ? colors.cardLight.withValues(
+                                              alpha: 0.7,
+                                            )
+                                          : colors.cardLight,
                                       borderRadius: BorderRadius.circular(999),
                                       border: Border.all(
-                                        color: colors.cardLight.withValues(
-                                          alpha: isActive ? 1.0 : 0.8,
-                                        ),
+                                        color: colors.cardLight,
                                         width: 1.0,
                                       ),
                                     ),
@@ -1038,7 +971,8 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
       },
     );
   }
-
+  
+  
   // --- Breadcrumb Widget ---
   Widget _buildBreadcrumbBar(AppColorScheme colors) {
     final crumbs = <Widget>[];
@@ -1620,35 +1554,9 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                         return TactileWrapper(
                           enableHaptics: true,
                           onTap: () async {
-                            final renderBox =
-                                buttonContext.findRenderObject() as RenderBox;
-                            final overlay =
-                                Navigator.of(
-                                      context,
-                                    ).overlay!.context.findRenderObject()
-                                    as RenderBox;
-
-                            final target = Rect.fromPoints(
-                              renderBox.localToGlobal(
-                                Offset.zero,
-                                ancestor: overlay,
-                              ),
-                              renderBox.localToGlobal(
-                                renderBox.size.bottomRight(Offset.zero),
-                                ancestor: overlay,
-                              ),
-                            );
-
-                            final chosen = await showMenu<InvoiceGroupBy>(
+                            final chosen = await showAppPopupMenu<InvoiceGroupBy>(
                               context: context,
-                              color: colors.card,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              position: RelativeRect.fromRect(
-                                target,
-                                Offset.zero & overlay.size,
-                              ),
+                              anchorContext: buttonContext,
                               items: InvoiceGroupBy.values.map((group) {
                                 final isSelected = group == selectedGroupBy;
                                 return PopupMenuItem<InvoiceGroupBy>(

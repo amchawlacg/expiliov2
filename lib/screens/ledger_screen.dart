@@ -355,7 +355,7 @@ Widget _buildFloatingActionButton() {
                                 curve: Curves.easeInOut,
                                 style: TextStyle(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                   color: isSelected
                                       ? Colors.white
                                       : colors.textPrimary,

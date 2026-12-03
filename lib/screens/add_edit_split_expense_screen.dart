@@ -435,7 +435,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                         curve: Curves.easeInOut,
                                         style: TextStyle(
                                           fontSize: 13,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w500,
                                           color: isSelected
                                               ? Colors.white
                                               : colors.textPrimary,
@@ -666,20 +666,21 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       isScrollControlled: true,
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(24),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
             ),
-            child: SafeArea(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,13 +709,13 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                   const SizedBox(height: 10),
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.45,
+                      maxHeight: MediaQuery.of(sheetContext).size.height * 0.45,
                     ),
                     child: ListView.builder(
                       shrinkWrap: true,
                       physics: const ClampingScrollPhysics(),
                       itemCount: items.length,
-                      itemBuilder: (context, index) {
+                      itemBuilder: (itemContext, index) {
                         final item = items[index];
                         final isSelected =
                             currentSelected != null &&
@@ -724,7 +725,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         return InkWell(
                           onTap: () {
                             selected(item);
-                            Navigator.pop(context);
+                            Navigator.pop(sheetContext);
                           },
                           borderRadius: BorderRadius.circular(10),
                           child: Padding(
@@ -767,7 +768,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
       },
     );
   }
-
+  
   Future<void> _selectDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -1179,7 +1180,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                   style: TextStyle(
                                     fontSize: 20,
                                     color: colors.hero,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
@@ -1208,7 +1209,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                   style: TextStyle(
                                     fontSize: 32,
                                     color: colors.textPrimary,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                   decoration: const InputDecoration(
                                     isDense: true,

@@ -7,6 +7,8 @@ import '../services/auth_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/tactile_wrapper.dart';
 
+import 'package:expilio_v2/main.dart';
+
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
 
@@ -31,14 +33,17 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _handleGoogleSignIn() async {
     setState(() => _isLoading = true);
+    logAuthDebug('Google sign-in tapped');
     try {
       final result = await _authService.signInWithGoogle();
+      logAuthDebug('Google signInWithGoogle returned uid=${result?.user?.uid}');
       if (!mounted || result == null) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const MainScreen()),
         (route) => false,
       );
-    } catch (e) {
+    } catch (e, st) {
+      logErrorOnScreen('GoogleSignIn', e, st);
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -48,7 +53,7 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) setState(() => _isLoading = false);
     }
   }
-
+  
   Future<void> _handleAppleSignIn() async {
     setState(() => _isLoading = true);
     try {
@@ -91,8 +96,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 25,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
                       color: textDark,
                     ),
                   ),
@@ -274,6 +279,30 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ],
                         ],
+                      );
+                    },
+                  ),
+
+                  ValueListenableBuilder<List<String>>(
+                    valueListenable: debugAuthLogs,
+                    builder: (context, logs, _) {
+                      if (logs.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        margin: const EdgeInsets.only(top: 16),
+                        padding: const EdgeInsets.all(10),
+                        constraints: const BoxConstraints(maxHeight: 180),
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF1F2),
+                          border: Border.all(color: const Color(0xFFF43F5E)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            logs.join('\n'),
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF881337)),
+                          ),
+                        ),
                       );
                     },
                   ),

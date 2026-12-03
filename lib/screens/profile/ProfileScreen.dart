@@ -887,19 +887,20 @@ Future<void> _handleDeleteAccount() async {
           true, // 👈 1. Allows bottom sheet to expand up to its height constraint
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(24),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
           ),
-          child: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(24),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1485,7 +1486,7 @@ Future<void> _handleDeleteAccount() async {
                                         style: TextStyle(
                                           color: colors.textPrimary,
                                           fontSize: 16,
-                                          fontWeight: FontWeight.bold,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1590,6 +1591,7 @@ Future<void> _handleDeleteAccount() async {
             ),
           ),
         ),
+     
       ],
     );
   }
@@ -1875,8 +1877,8 @@ Future<void> _handleDeleteAccount() async {
                 "${storageUsedMB.toStringAsFixed(1)} MB / ${storageLimitMB.toStringAsFixed(0)} MB",
                 style: TextStyle(
                   color: isOverLimit ? colors.red : colors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1965,8 +1967,8 @@ Future<void> _handleDeleteAccount() async {
                 "$aiCreditsUsed / $aiCreditsLimit",
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -2339,87 +2341,157 @@ Future<void> _handleDeleteAccount() async {
   }
 
   void _showEditNameDialog() {
-    final colors = context.colors;
-    final controller = TextEditingController(text: userFullName);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          "Edit Display Name",
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+  final colors = context.colors;
+  final controller = TextEditingController(text: userFullName);
+
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: colors.card,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      title: Text(
+        "Edit Display Name",
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
         ),
-        content: TextField(
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      content: SizedBox(
+        width: 320,
+        child: TextField(
           controller: controller,
           textCapitalization: TextCapitalization.words,
           autofocus: true,
-          style: TextStyle(color: colors.textPrimary),
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 14,
+          ),
           decoration: InputDecoration(
             hintText: "Your name",
             hintStyle: TextStyle(
               color: colors.textSecondary.withValues(alpha: 0.5),
+              fontSize: 14,
             ),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: colors.cardLight),
+            filled: true,
+            fillColor: colors.cardLight,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
             ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: colors.hero),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: colors.hero, width: 1.5),
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              "Cancel",
-              style: TextStyle(color: colors.textSecondary),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              final newName = controller.text.trim();
-              if (newName.isNotEmpty) {
-                Navigator.pop(ctx);
-                _saveProfileChanges(
-                  newName: newName,
-                  newAvatarId: userAvatarId,
-                );
-              }
-            },
-            child: Text(
-              "Save",
-              style: TextStyle(color: colors.hero, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
       ),
-    );
-  }
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 16, 16),
+      actions: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            // Cancel Button (cardLight pill)
+            TactileWrapper(
+              onTap: () => Navigator.pop(ctx),
+              builder: (context, isActive) => AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? colors.cardLight
+                      : colors.cardLight.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  "Cancel",
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(width: 8),
+
+            // Save Button (heroShadow pill)
+            TactileWrapper(
+              enableHaptics: true,
+              onTap: () {
+                final newName = controller.text.trim();
+                if (newName.isNotEmpty) {
+                  Navigator.pop(ctx);
+                  _saveProfileChanges(
+                    newName: newName,
+                    newAvatarId: userAvatarId,
+                  );
+                }
+              },
+              builder: (context, isActive) => AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? colors.heroBackground
+                      : colors.heroBackground.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  "Save",
+                  style: TextStyle(
+                    color: colors.hero,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
 
   void _showAvatarPickerSheet() {
     final colors = context.colors;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      elevation: 0,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(24),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
           ),
-          child: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(24),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -192,7 +192,10 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _filterTabs = tabs;
 
     // 3. Fetch shared transactions for this group
-    final txs = await _ledgerService.getTransactionsForGroup(widget.groupId);
+    final txs = await _ledgerService.getTransactionsForGroupForUser(
+  groupId: widget.groupId,
+  currentUserId: _currentUserId,
+);
     _expenses = txs;
 
     // 4. Calculate member balances dynamically in base USD
@@ -847,23 +850,24 @@ Widget _buildFloatingInputDock() {
       elevation: 0,
       isScrollControlled: true,
       builder: (modalCtx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 20,
-          ),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: colors.cardLight.withValues(alpha: 0.8),
-                width: 1.0,
-              ),
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 20,
             ),
-            child: SafeArea(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: colors.cardLight.withValues(alpha: 0.8),
+                  width: 1.0,
+                ),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -952,8 +956,8 @@ Widget _buildFloatingInputDock() {
                             ),
                             decoration: BoxDecoration(
                               color: isActive
-                                  ? colors.heroShadow
-                                  : colors.heroShadow.withValues(alpha: 0),
+                                  ? colors.heroBackground
+                                  : colors.heroBackground.withValues(alpha: 0),
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
@@ -975,6 +979,7 @@ Widget _buildFloatingInputDock() {
         );
       },
     );
+  
   }
 
   List<SettlementTransferItem> _calculateMySettlementBreakdown() {

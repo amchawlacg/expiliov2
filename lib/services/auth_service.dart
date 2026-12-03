@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
-import 'package:expilio_v2/constants/env_config.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -13,7 +12,6 @@ import 'attachment_service.dart';
 import 'fcm_service.dart';
 import 'preference_service.dart';
 import 'sync_service.dart';
-import 'package:http/http.dart' as http;
 import 'subscription_service.dart';
 
 class AuthService {
@@ -24,11 +22,13 @@ class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   final SyncService _syncService;
-  final AttachmentService _attachmentService;
+  /*final AttachmentService _attachmentService;
 
   AuthService({SyncService? syncService, AttachmentService? attachmentService})
     : _syncService = syncService ?? SyncService(),
-      _attachmentService = attachmentService ?? AttachmentService();
+      _attachmentService = attachmentService ?? AttachmentService();  */
+  
+  AuthService({SyncService? syncService}) : _syncService = syncService?? SyncService();
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
   User? get currentUser => _auth.currentUser;

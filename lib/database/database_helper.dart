@@ -971,6 +971,25 @@ class DatabaseHelper {
           whereArgs: [existingId],
         );
       }
+    } else if (action == 'EXIT') {
+      if (existingAction == 'CREATE') {
+        await txn.delete(
+          'sync_queue',
+          where: 'id = ?',
+          whereArgs: [existingId],
+        );
+      } else {
+        await txn.update(
+          'sync_queue',
+          {
+            'action': 'EXIT',
+            'payload': payload != null ? jsonEncode(payload) : null,
+            'created_at': DateTime.now().toIso8601String(),
+          },
+          where: 'id = ?',
+          whereArgs: [existingId],
+        );
+      }
     }
   }
 
@@ -1549,6 +1568,34 @@ class DatabaseHelper {
         entityType: 'group',
         entityId: id,
         action: 'DELETE',
+      );
+      return rows;
+    });
+  }
+
+  /// Removes the group locally for the exiting user and enqueues an EXIT action
+  /// so the backend removes their membership (or deletes the group if last member).
+  Future<int> exitGroup({
+    required String groupId,
+    required String userId,
+  }) async {
+    final db = await instance.database;
+    return await db.transaction((txn) async {
+      final rows = await txn.delete(
+        'groups',
+        where: 'id = ?',
+        whereArgs: [groupId],
+      );
+
+      await _enqueueSyncAction(
+        txn,
+        entityType: 'group',
+        entityId: groupId,
+        action: 'EXIT',
+        payload: {
+          'group_id': groupId,
+          'user_id': userId,
+        },
       );
       return rows;
     });

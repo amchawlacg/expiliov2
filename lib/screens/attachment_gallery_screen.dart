@@ -37,7 +37,7 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
 
   bool _isPicking = false;
   bool _isDownloading = false;
-  
+
   @override
   void initState() {
     super.initState();
@@ -135,12 +135,10 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
     final bool isPdf = _checkIsPdf(attachment);
     final bool hasLocalOriginal = _isOriginalDownloaded(attachment);
 
-    // 1. High-Res Image File Available Locally
     if (!isPdf && hasLocalOriginal) {
       return Image.file(File(attachment.localPath!), fit: BoxFit.contain);
     }
 
-    // 2. High-Res Image File in Cloud
     if (!isPdf &&
         attachment.cloudUrl != null &&
         attachment.cloudUrl!.isNotEmpty) {
@@ -156,7 +154,6 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
       );
     }
 
-    // 3. PDF Handling (Local page 1 or Cloud Thumbnail)
     if (isPdf) {
       if (attachment.localThumbnailPath != null &&
           attachment.localThumbnailPath!.isNotEmpty &&
@@ -182,7 +179,6 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
       return _buildPdfFallbackCard(attachment, colors);
     }
 
-    // 4. Default: Render available thumbnail as preview
     return _buildThumbnailFallback(attachment, colors);
   }
 
@@ -285,154 +281,148 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
           body: SafeArea(
             child: Column(
               children: [
-                // Top Header Bar
+                // Top Header Bar (aligned with AddTransactionScreen top spacing)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Back Button
-                      TactileWrapper(
-                        onTap: () => Navigator.pop(context),
-                        builder: (context, isActive) => AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? colors.cardLight
-                                : colors.cardLight.withValues(alpha: 0),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: SvgPicture.asset(
-                            'assets/icons/components/back.svg',
-                            width: 20,
-                            height: 20,
-                            colorFilter: ColorFilter.mode(
-                              colors.textPrimary,
-                              BlendMode.srcIn,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+                  child: SizedBox(
+                    height: 38,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // Back Button
+                        TactileWrapper(
+                          onTap: () => Navigator.pop(context),
+                          builder: (context, isActive) => AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? colors.cardLight
+                                  : colors.cardLight.withValues(alpha: 0),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: SvgPicture.asset(
+                              'assets/icons/components/back.svg',
+                              width: 20,
+                              height: 20,
+                              colorFilter: ColorFilter.mode(
+                                colors.textPrimary,
+                                BlendMode.srcIn,
+                              ),
                             ),
                           ),
                         ),
-                      ),
 
-                      // Index Indicator
-                      Text(
-                        widget.attachments.isEmpty
-                            ? "Attachments"
-                            : "${_currentIndex + 1} / ${widget.attachments.length}",
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
+                        // Index Indicator
+                        Text(
+                          widget.attachments.isEmpty
+                              ? "Attachments"
+                              : "${_currentIndex + 1} / ${widget.attachments.length}",
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
 
-                      // Actions: Download & Delete
-                      if (widget.attachments.isNotEmpty)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!isDownloaded &&
-                                widget.onDownloadOriginal != null) ...[
-                              TactileWrapper(
-                                onTap: _handleDownload,
-                                builder: (context, isActive) =>
-                                    AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      width: 36,
-                                      height: 36,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isActive
-                                            ? colors.heroLight
-                                            : colors.heroLight.withValues(
-                                                alpha: 0,
-                                              ),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
+                        // Actions: Download & Delete
+                        if (widget.attachments.isNotEmpty)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!isDownloaded &&
+                                  widget.onDownloadOriginal != null) ...[
+                                TactileWrapper(
+                                  onTap: _handleDownload,
+                                  builder: (context, isActive) =>
+                                      AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 150,
                                         ),
-                                      ),
-                                      child: _isDownloading
-                                          ? SizedBox(
-                                              width: 18,
-                                              height: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: isActive
+                                              ? colors.heroLight
+                                              : colors.heroLight.withValues(
+                                                  alpha: 0,
+                                                ),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: _isDownloading
+                                            ? SizedBox(
+                                                width: 20,
+                                                height: 20,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: colors.hero,
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.download_rounded,
                                                 color: colors.hero,
+                                                size: 20,
                                               ),
-                                            )
-                                          : Icon(
-                                              Icons.download_rounded,
-                                              color: colors.hero,
-                                              size: 20,
-                                            ),
-                                    ),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            TactileWrapper(
-                              enableHaptics: true,
-                              onTap: () async {
-                                final shouldDelete = await AppAlertDialog.show(
-                                  context,
-                                  title: "Delete Attachment?",
-                                  message:
-                                      "Are you sure you want to delete this file?",
-                                  confirmText: "Delete",
-                                  cancelText: "Cancel",
-                                  isDestructive: true,
-                                );
-
-                                if (shouldDelete != true || !mounted) return;
-
-                                final deleteIdx = _currentIndex;
-                                widget.onDelete(deleteIdx);
-                                if (widget.attachments.length <= 1) {
-                                  Navigator.pop(context);
-                                } else {
-                                  setState(() {
-                                    if (_currentIndex >=
-                                        widget.attachments.length - 1) {
-                                      _currentIndex =
-                                          widget.attachments.length - 2;
-                                    }
-                                  });
-                                }
-                              },
-                              builder: (context, isActive) => AnimatedContainer(
-                                duration: const Duration(milliseconds: 150),
-                                width: 36,
-                                height: 36,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: isActive
-                                      ? colors.redLight
-                                      : colors.redLight.withValues(alpha: 0),
-                                  borderRadius: BorderRadius.circular(999),
+                                      ),
                                 ),
-                                child: SvgPicture.asset(
-                                  'assets/icons/components/trash.svg',
-                                  width: 20,
-                                  height: 20,
-                                  colorFilter: ColorFilter.mode(
-                                    colors.red,
-                                    BlendMode.srcIn,
+                                const SizedBox(width: 4),
+                              ],
+                              TactileWrapper(
+                                enableHaptics: true,
+                                onTap: () async {
+                                  final shouldDelete = await AppAlertDialog.show(
+                                    context,
+                                    title: "Delete Attachment?",
+                                    message:
+                                        "Are you sure you want to delete this file?",
+                                    confirmText: "Delete",
+                                    cancelText: "Cancel",
+                                    isDestructive: true,
+                                  );
+
+                                  if (shouldDelete != true || !mounted) return;
+
+                                  final deleteIdx = _currentIndex;
+                                  widget.onDelete(deleteIdx);
+                                  if (widget.attachments.length <= 1) {
+                                    Navigator.pop(context);
+                                  } else {
+                                    setState(() {
+                                      if (_currentIndex >=
+                                          widget.attachments.length - 1) {
+                                        _currentIndex =
+                                            widget.attachments.length - 2;
+                                      }
+                                    });
+                                  }
+                                },
+                                builder: (context, isActive) => AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isActive
+                                        ? colors.redLight
+                                        : colors.redLight.withValues(alpha: 0),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: SvgPicture.asset(
+                                    'assets/icons/components/trash.svg',
+                                    width: 20,
+                                    height: 20,
+                                    colorFilter: ColorFilter.mode(
+                                      colors.red,
+                                      BlendMode.srcIn,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        )
-                      else
-                        const SizedBox(width: 36, height: 36),
-                    ],
+                            ],
+                          )
+                        else
+                          const SizedBox(width: 36, height: 36),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -570,11 +560,9 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                       shrinkWrap: true,
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      // Attachment thumbnails count + 1 slot for Add More
                       itemCount: widget.attachments.length + 1,
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
-                        // Empty (+) Card as the last item in the thumbnail row
                         if (index == widget.attachments.length) {
                           return TactileWrapper(
                             onTap: _isPicking ? null : _handleAddMore,
@@ -590,7 +578,7 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                                 border: Border.all(
                                   color: isActive
                                       ? colors.hero
-                                      : colors.heroShadow,
+                                      : colors.textSecondary,
                                   width: 1.2,
                                 ),
                               ),
@@ -616,7 +604,6 @@ class _AttachmentGalleryScreenState extends State<AttachmentGalleryScreen> {
                           );
                         }
 
-                        // Regular Attachment Thumbnail
                         final item = widget.attachments[index];
                         final isSelected = index == _currentIndex;
 
