@@ -1,4 +1,5 @@
 import 'package:expilio_v2/screens/edit_group_screen.dart';
+import 'package:expilio_v2/services/sync_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -84,11 +85,30 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
   List<GroupModel> _groups = [];
   Map<String, double> _groupBalances = {}; // groupId -> net balance
 
+  late PageController _tabPageController;
+  double _horizontalDragDelta = 0.0;
+
+  void _onDataChanged() {
+    if (mounted) {
+      _loadCurrency();
+      _loadLedgerData();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _tabPageController = PageController(initialPage: _selectedTabIndex);
     _loadCurrency();
-    _loadLedgerData();
+    _loadLedgerData(showLoader: true);
+    SyncService.onDataChanged.addListener(_onDataChanged);
+  }
+
+  @override
+  void dispose() {
+    SyncService.onDataChanged.removeListener(_onDataChanged);
+    _tabPageController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadCurrency() async {
@@ -127,8 +147,10 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
     }
   }
 
-  Future<void> _loadLedgerData() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadLedgerData({bool showLoader = false}) async {
+    if (showLoader) {
+      setState(() => _isLoading = true);
+    }
 
     final session = await DatabaseHelper.instance.getActiveUserSession();
     final authUid = FirebaseAuth.instance.currentUser?.uid;
@@ -170,6 +192,15 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
       _groupBalances = groupBalMap;
       _isLoading = false;
     });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tabPageController.hasClients) {
+        final currentPage = _tabPageController.page?.round() ?? 0;
+        if (currentPage != _selectedTabIndex) {
+          _tabPageController.jumpToPage(_selectedTabIndex);
+        }
+      }
+    });
   }
 
   /*// Placeholder UI mock data
@@ -208,7 +239,7 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
 
   Widget _buildCardContainer(List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: const EdgeInsets.symmetric(horizontal: 6),
       clipBehavior: Clip
           .antiAlias, // Ensures the hover pill clips to the card's 20px corners
       decoration: BoxDecoration(
@@ -224,8 +255,8 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
       height: 1,
       thickness: 1,
       color: context.colors.cardLight.withValues(alpha: 0.6),
-      indent: 16,
-      endIndent: 16,
+      indent: 12,
+      endIndent: 12,
     );
   }
 
@@ -237,54 +268,50 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
     );
   }
 
-Widget _buildFloatingActionButton() {
-  final colors = context.colors;
-  final isGroup = _selectedTabIndex == 1;
+  Widget _buildFloatingActionButton() {
+    final colors = context.colors;
+    final isGroup = _selectedTabIndex == 1;
 
-  final iconPath = isGroup
-      ? 'assets/icons/addtransaction/group_add.svg'
-      : 'assets/icons/addtransaction/user_add.svg';
+    final iconPath = isGroup
+        ? 'assets/icons/addtransaction/group_add.svg'
+        : 'assets/icons/addtransaction/user_add.svg';
 
-  return TactileWrapper(
-    enableHaptics: true,
-    onTap: () async {
-      if (isGroup) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const EditGroupScreen()),
-        );
-      } else {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ConnectUserScreen()),
-        );
-      }
-      _loadLedgerData();
-    },
-    builder: (context, isActive) => AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeInOut,
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: isActive ? colors.heroLight : colors.hero,
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: SvgPicture.asset(
-          iconPath,
-          width: 22,
-          height: 22,
-          colorFilter: const ColorFilter.mode(
-            Colors.white,
-            BlendMode.srcIn,
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: () async {
+        if (isGroup) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const EditGroupScreen()),
+          );
+        } else {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ConnectUserScreen()),
+          );
+        }
+        _loadLedgerData();
+      },
+      builder: (context, isActive) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeInOut,
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: isActive ? colors.heroLight : colors.hero,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: SvgPicture.asset(
+            iconPath,
+            width: 22,
+            height: 22,
+            colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
           ),
         ),
       ),
-    ),
-  );
-}
-
+    );
+  }
 
   Widget _buildTabToggle() {
     final colors = context.colors;
@@ -337,22 +364,30 @@ Widget _buildFloatingActionButton() {
                             enableHaptics: true,
                             onTap: () {
                               setState(() => _selectedTabIndex = index);
+                              if (_tabPageController.hasClients) {
+                                _tabPageController.animateToPage(
+                                  index,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              }
                             },
-                            builder: (context, isActive) => AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              curve: Curves.easeInOut,
+                            builder: (context, isActive) => Container(
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: isSelected
                                     ? (isActive
                                           ? Colors.white.withValues(alpha: 0.14)
                                           : Colors.transparent)
-                                    : (isActive ? colors.cardLight : colors.card),
+                                    : (isActive
+                                          ? colors.cardLight.withValues(
+                                              alpha: 0.5,
+                                            )
+                                          : Colors.transparent),
                                 borderRadius: BorderRadius.circular(999),
                               ),
-                              child: AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 150),
-                                curve: Curves.easeInOut,
+                              child: Text(
+                                title,
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w500,
@@ -360,7 +395,6 @@ Widget _buildFloatingActionButton() {
                                       ? Colors.white
                                       : colors.textPrimary,
                                 ),
-                                child: Text(title),
                               ),
                             ),
                           ),
@@ -376,6 +410,7 @@ Widget _buildFloatingActionButton() {
       ),
     );
   }
+
   Widget _buildTopActionButton() {
     final colors = context.colors;
     final isGroupTab = _selectedTabIndex == 1;
@@ -435,17 +470,13 @@ Widget _buildFloatingActionButton() {
         : baseAmount;
 
     final Color amountColor;
-    final String statusLabel;
 
     if (amount > 0.009) {
       amountColor = colors.income;
-      statusLabel = "Owes you";
     } else if (amount < -0.009) {
       amountColor = colors.expense;
-      statusLabel = "You owe";
     } else {
       amountColor = colors.textSecondary;
-      statusLabel = "Settled";
     }
 
     final formattedAmount = amount.abs() <= 0.009
@@ -470,7 +501,7 @@ Widget _buildFloatingActionButton() {
       builder: (context, isActive) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         decoration: BoxDecoration(
           color: isActive
               ? colors.cardLight.withValues(alpha: 0.5)
@@ -512,7 +543,7 @@ Widget _buildFloatingActionButton() {
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   if (contact.customNickname.isNotEmpty &&
@@ -529,28 +560,13 @@ Widget _buildFloatingActionButton() {
                 ],
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  formattedAmount,
-                  style: TextStyle(
-                    color: amountColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  statusLabel,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+            Text(
+              formattedAmount,
+              style: TextStyle(
+                color: amountColor,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -558,7 +574,7 @@ Widget _buildFloatingActionButton() {
     );
   }
 
-Widget _buildGroupRow(GroupModel group) {
+  Widget _buildGroupRow(GroupModel group) {
     final colors = context.colors;
 
     // 1. Read base amount (USD) and convert to active currency
@@ -568,17 +584,13 @@ Widget _buildGroupRow(GroupModel group) {
         : baseAmount;
 
     final Color amountColor;
-    final String statusLabel;
 
     if (amount > 0.009) {
       amountColor = colors.income;
-      statusLabel = "You're owed";
     } else if (amount < -0.009) {
       amountColor = colors.expense;
-      statusLabel = "You owe";
     } else {
       amountColor = colors.textSecondary;
-      statusLabel = "Settled";
     }
 
     // 2. Format with dynamic active currency symbol
@@ -604,7 +616,7 @@ Widget _buildGroupRow(GroupModel group) {
       builder: (context, isActive) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         decoration: BoxDecoration(
           color: isActive
               ? colors.cardLight.withValues(alpha: 0.5)
@@ -648,7 +660,7 @@ Widget _buildGroupRow(GroupModel group) {
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -663,28 +675,13 @@ Widget _buildGroupRow(GroupModel group) {
                 ],
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  formattedAmount,
-                  style: TextStyle(
-                    color: amountColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  statusLabel,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+            Text(
+              formattedAmount,
+              style: TextStyle(
+                color: amountColor,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -695,7 +692,6 @@ Widget _buildGroupRow(GroupModel group) {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final isGroup = _selectedTabIndex == 1;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -746,11 +742,7 @@ Widget _buildGroupRow(GroupModel group) {
                     const SizedBox(width: 8),
 
                     // Centered toggle that shrinks cleanly on narrow widths
-                    Expanded(
-                      child: Center(
-                        child: _buildTabToggle(),
-                      ),
-                    ),
+                    Expanded(child: Center(child: _buildTabToggle())),
 
                     const SizedBox(width: 44),
                   ],
@@ -761,7 +753,7 @@ Widget _buildGroupRow(GroupModel group) {
             const SizedBox(height: 16),
             _buildFullWidthDivider(),
 
-            // 2. Ledger Content List
+            // 2. Ledger Content Pages (Threshold-gated switch, no live slide or bounce)
             Expanded(
               child: _isLoading
                   ? Center(
@@ -770,20 +762,103 @@ Widget _buildGroupRow(GroupModel group) {
                         color: colors.hero,
                       ),
                     )
-                  : SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.only(top: 4, bottom: 80),
-                      child: isGroup
-                          ? (_groups.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      "No groups yet",
-                                      style: TextStyle(
-                                        color: colors.textSecondary,
-                                      ),
+                  : GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragStart: (_) {
+                        _horizontalDragDelta = 0.0;
+                      },
+                      onHorizontalDragUpdate: (details) {
+                        // Block drag when already on Group (1) and dragging left/right past end
+                        if (_selectedTabIndex == 1 && details.delta.dx < 0) {
+                          return;
+                        }
+                        // Block drag when already on Individual (0) and dragging right past start
+                        if (_selectedTabIndex == 0 && details.delta.dx > 0) {
+                          return;
+                        }
+                        _horizontalDragDelta += details.delta.dx;
+                      },
+                      onHorizontalDragEnd: (_) {
+                        const double threshold = 72.0;
+                        int? nextIndex;
+
+                        // Swipe left (negative delta) -> Individual (0) to Group (1)
+                        if (_selectedTabIndex == 0 &&
+                            _horizontalDragDelta <= -threshold) {
+                          nextIndex = 1;
+                        }
+                        // Swipe right (positive delta) -> Group (1) to Individual (0)
+                        else if (_selectedTabIndex == 1 &&
+                            _horizontalDragDelta >= threshold) {
+                          nextIndex = 0;
+                        }
+
+                        _horizontalDragDelta = 0.0;
+
+                        if (nextIndex != null &&
+                            nextIndex != _selectedTabIndex) {
+                          setState(() => _selectedTabIndex = nextIndex!);
+                          if (_tabPageController.hasClients) {
+                            _tabPageController.animateToPage(
+                              nextIndex,
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        }
+                      },
+                      onHorizontalDragCancel: () {
+                        _horizontalDragDelta = 0.0;
+                      },
+                      child: PageView(
+                        controller: _tabPageController,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [
+                          // Page 0: Individual
+                          _contacts.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    "No contacts yet",
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
                                     ),
-                                  )
-                                : _buildCardContainer(
+                                  ),
+                                )
+                              : SingleChildScrollView(
+                                  physics: const ClampingScrollPhysics(),
+                                  padding: const EdgeInsets.only(
+                                    top: 4,
+                                    bottom: 80,
+                                  ),
+                                  child: _buildCardContainer(
+                                    List.generate(_contacts.length * 2 - 1, (
+                                      index,
+                                    ) {
+                                      if (index.isOdd) return _buildDivider();
+                                      return _buildIndividualRow(
+                                        _contacts[index ~/ 2],
+                                      );
+                                    }),
+                                  ),
+                                ),
+
+                          // Page 1: Group
+                          _groups.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    "No groups yet",
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                    ),
+                                  ),
+                                )
+                              : SingleChildScrollView(
+                                  physics: const ClampingScrollPhysics(),
+                                  padding: const EdgeInsets.only(
+                                    top: 4,
+                                    bottom: 80,
+                                  ),
+                                  child: _buildCardContainer(
                                     List.generate(_groups.length * 2 - 1, (
                                       index,
                                     ) {
@@ -792,59 +867,10 @@ Widget _buildGroupRow(GroupModel group) {
                                         _groups[index ~/ 2],
                                       );
                                     }),
-                                  ))
-                          : (_contacts.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      "No contacts yet",
-                                      style: TextStyle(
-                                        color: colors.textSecondary,
-                                      ),
-                                    ),
-                                  )
-                                : () {
-                                    final testContacts = [
-                                      ..._contacts,
-                                      ..._contacts,
-                                      ..._contacts,
-                                    ];
-                                    return _buildCardContainer(
-                                      List.generate(
-                                        testContacts.length * 2 - 1,
-                                        (index) {
-                                          if (index.isOdd)
-                                            return _buildDivider();
-                                          return _buildIndividualRow(
-                                            testContacts[index ~/ 2],
-                                          );
-                                        },
-                                      ),
-                                    );
-                                  }()),
-                      /*: (_contacts.isEmpty
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 60),
-                                  child: Text(
-                                    "No contacts yet",
-                                    style: TextStyle(
-                                      color: colors.textSecondary,
-                                      fontSize: 14,
-                                    ),
                                   ),
                                 ),
-                              )
-                            : _buildCardContainer(
-                                List.generate(
-                                  _contacts.length * 2 - 1,
-                                  (index) {
-                                    if (index.isOdd) return _buildDivider();
-                                    return _buildIndividualRow(
-                                      _contacts[index ~/ 2],
-                                    );
-                                  },
-                                ),
-                              )),*/
+                        ],
+                      ),
                     ),
             ),
           ],

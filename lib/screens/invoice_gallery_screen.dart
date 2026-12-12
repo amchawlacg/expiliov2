@@ -1157,9 +1157,9 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
 
                         // 2. Sticker Tag (Stepping font size: 11 -> 10 -> 9 -> ellipsis)
                         Positioned(
-                          top: folderHeight * 0.32,
+                          top: folderHeight * 0.42,
                           child: Transform.rotate(
-                            angle: -0.02,
+                            angle: 0,
                             child: Container(
                               constraints: BoxConstraints(
                                 maxWidth: maxStickerWidth,
@@ -1760,7 +1760,7 @@ class _AutoStepDownText extends StatelessWidget {
           style: const TextStyle(
             color: Color(0xFF1E293B),
             fontSize: 11, // Starts at 11px, scaleDown scales it down to fit
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             letterSpacing: -0.2,
           ),
         ),

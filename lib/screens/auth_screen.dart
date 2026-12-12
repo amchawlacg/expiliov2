@@ -33,17 +33,14 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _handleGoogleSignIn() async {
     setState(() => _isLoading = true);
-    logAuthDebug('Google sign-in tapped');
     try {
       final result = await _authService.signInWithGoogle();
-      logAuthDebug('Google signInWithGoogle returned uid=${result?.user?.uid}');
       if (!mounted || result == null) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const MainScreen()),
         (route) => false,
       );
     } catch (e, st) {
-      logErrorOnScreen('GoogleSignIn', e, st);
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -111,7 +108,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       Hero(
                         tag: 'auth_logo',
                         child: Image.asset(
-                          'assets/icons/logo2.png',
+                          'assets/icons/logo_transparent.png',
                           width: 84,
                           fit: BoxFit.contain,
                         ),

@@ -1128,7 +1128,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),
@@ -1201,7 +1201,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                 style: TextStyle(
                   color: colors.hero,
                   fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ],
@@ -1349,7 +1349,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                                 style: TextStyle(
                                   color: colors.textPrimary,
                                   fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w500,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: "Group Name",
@@ -1358,7 +1358,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                                       alpha: 0.5,
                                     ),
                                     fontSize: 18,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                   border: InputBorder.none,
                                   isDense: true,
@@ -1467,7 +1467,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                         style: TextStyle(
                           color: colors.hero,
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
@@ -1519,10 +1519,10 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                   padding: const EdgeInsets.only(top: 24, bottom: 20),
                   child: Center(
                     child: SizedBox(
-                      width: 120,
+                      width: 100,
                       height: 38,
                       child: TactileWrapper(
-                        enableHaptics: true,
+                        enableHaptics: canSubmit && !_isSubmitting,
                         onTap: canSubmit && !_isSubmitting
                             ? _handleSubmit
                             : null,
@@ -1532,14 +1532,20 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: !canSubmit || _isSubmitting
-                                ? colors.hero.withValues(alpha: 0.4)
+                                ? colors.cardLight
                                 : (isActive ? colors.heroLight : colors.hero),
                             borderRadius: BorderRadius.circular(999),
+                            border: !canSubmit || _isSubmitting
+                                ? Border.all(
+                                    color: colors.cardLight,
+                                    width: 1.0,
+                                  )
+                                : null,
                           ),
                           child: _isSubmitting
                               ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
+                                  width: 16,
+                                  height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: Colors.white,
@@ -1547,8 +1553,10 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                                 )
                               : Text(
                                   _isEditing ? "Save" : "Create",
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: !canSubmit || _isSubmitting
+                                        ? colors.textPrimary
+                                        : Colors.white,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),

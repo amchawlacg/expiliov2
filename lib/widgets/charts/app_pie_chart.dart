@@ -105,8 +105,8 @@ class _AppPieChartState extends State<AppPieChart>
 
     // Dynamically match container height to the exact circle diameter
     const double centerRadius = 55.0;
-    const double maxSliceRadius = 38.5; // Max expanded radius on touch
-    const double chartDiameter = (centerRadius + maxSliceRadius) * 2; // 187px
+    const double sliceRadius = 36.0;
+    const double chartDiameter = (centerRadius + sliceRadius) * 2; // 182px
 
     return Padding(
       padding: widget.padding,
@@ -139,9 +139,8 @@ class _AppPieChartState extends State<AppPieChart>
                 if (animatedValue > 0) {
                   drawnAmountSoFar += animatedValue;
 
-                  final isTouched = i == touchedIndex;
                   final fontSize = 10.0;
-                  final radius = isTouched ? maxSliceRadius : 36.0;
+                  const radius = sliceRadius;
                   final percentage = (targetValue / widget.totalAmount) * 100;
                   final sliceColor = _getSliceColor(entries[i].key, i, palette);
 
@@ -265,11 +264,13 @@ class _AppPieChartState extends State<AppPieChart>
 
           // Bottom Category Rows with Color Indicator Boxes
           if (widget.showCategoryList) ...[
+            const SizedBox(height: 16),
             Divider(
               height: 1,
               thickness: 1,
               color: colors.divider?.withValues(alpha: 0.5) ?? Colors.grey.shade200,
             ),
+            const SizedBox(height: 16),
             ListView.separated(
               itemCount: entries.length,
               shrinkWrap: true,
@@ -321,9 +322,7 @@ class _AppPieChartState extends State<AppPieChart>
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 14,
-                                    fontWeight: isThisHovered
-                                        ? FontWeight.bold
-                                        : FontWeight.w600,
+                                    fontWeight: FontWeight.w400,
                                     color: colors.textPrimary,
                                   ),
                                 ),

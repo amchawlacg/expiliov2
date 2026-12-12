@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:expilio_v2/services/ledger_chat_service.dart';
 import 'package:expilio_v2/widgets/chat_input_bar.dart';
 import 'package:expilio_v2/widgets/tactile_wrapper.dart';
@@ -105,11 +107,17 @@ class _IndividualLedgerDetailScreenState
   String _currentContactName = "";
   int? _currentAvatarId;
 
+  void _handleDataChanged() {
+    if (!mounted) return;
+    unawaited(_loadTransactions());
+  }
+
   @override
   void initState() {
     super.initState();
     _currentContactName = widget.contactName;
     _currentAvatarId = widget.avatarId; // <-- Initializes avatar immediately
+    SyncService.onDataChanged.addListener(_handleDataChanged);
     _loadCurrency();
     _loadTransactions();
   }
@@ -186,6 +194,7 @@ class _IndividualLedgerDetailScreenState
 
   @override
   void dispose() {
+    SyncService.onDataChanged.removeListener(_handleDataChanged);
     _inputController.dispose();
     _inputFocusNode.dispose();
     super.dispose();
@@ -243,106 +252,101 @@ class _IndividualLedgerDetailScreenState
         : "You owe $_currentContactName ";
     final balanceColor = isPositive ? colors.income : colors.expense;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(999), // Clean pill shape
-        border: Border.all(
-          color: colors.cardLight.withValues(alpha: 0.8),
-          width: 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          RichText(
-            overflow: TextOverflow.ellipsis,
-            text: TextSpan(
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              children: [
-                TextSpan(text: balanceText),
-                TextSpan(
-                  text: absBalanceStr,
-                  style: TextStyle(
-                    color: balanceColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+    Future<void> openSettlementDialog() async {
+      final String message = isPositive
+          ? "Record receipt of $absBalanceStr from $_currentContactName to bring this balance to zero?"
+          : "Record a payment of $absBalanceStr to $_currentContactName to bring this balance to zero?";
+
+      final confirmed = await AppAlertDialog.show(
+        context,
+        title: "Settle Balance?",
+        message: message,
+        confirmText: "Settle Balance",
+        cancelText: "Cancel",
+        isDestructive: false,
+      );
+
+      if (confirmed != true || !mounted) return;
+
+      try {
+        final settled = await _ledgerService.settleContactBalance(
+          contactId: widget.contactId,
+          currentUserId: _currentUserId,
+          currentUserName: widget.currentUserName,
+          currency: _activeCurrencyCode,
+          exchangeRate: _activeCurrencyRate,
+        );
+
+        if (!mounted) return;
+
+        if (settled) {
+          SyncService().processSyncQueue();
+          HapticFeedback.selectionClick();
+          context.showSnackBar(
+            "Balance with $_currentContactName settled!",
+            type: SnackBarType.success,
+          );
+          await _loadTransactions();
+        } else {
+          context.showSnackBar(
+            "Balance is already settled.",
+            type: SnackBarType.info,
+          );
+        }
+      } catch (e) {
+        debugPrint("Failed to settle contact balance: $e");
+        if (mounted) {
+          context.showSnackBar(
+            "Failed to record settlement: $e",
+            type: SnackBarType.error,
+          );
+        }
+      }
+    }
+
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: openSettlementDialog,
+      builder: (context, isActive) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.only(left: 14, right: 6, top: 6, bottom: 6),
+        decoration: BoxDecoration(
+          color: isActive ? colors.secondaryLight : colors.card,
+          borderRadius: BorderRadius.circular(999), // Clean pill shape
+          border: Border.all(
+            color: isActive
+                ? colors.secondaryLight
+                : colors.cardLight.withValues(alpha: 0.8),
+            width: 1.0,
           ),
-          const SizedBox(width: 6),
-          TactileWrapper(
-            enableHaptics: true,
-            onTap: () {
-              // If isPositive: contact owes user -> contact is payer, user is recipient
-              // If not isPositive: user owes contact -> user is payer, contact is recipient
-              final isSelfPayer = !isPositive;
-              final payerName = isSelfPayer
-                  ? widget.currentUserName
-                  : widget.contactName;
-              final recipientName = isSelfPayer
-                  ? widget.contactName
-                  : widget.currentUserName;
-
-              _showSettlementSheet(
-                context: context,
-                title: "Settle Balance",
-                description: isSelfPayer
-                    ? "Record that you paid $absBalanceStr to $_currentContactName."
-                    : "Record that $_currentContactName paid you $absBalanceStr.",
-                payerName: payerName,
-                recipientName: recipientName,
-                formattedAmount: absBalanceStr,
-                canSettle: true,
-                onConfirmSettlement: () async {
-                  try {
-                    final contact = await _ledgerService.getContactById(
-                      widget.contactId,
-                    );
-                    if (contact == null) return;
-
-                    final String payerId = isSelfPayer
-                        ? _currentUserId
-                        : contact.userId;
-                    final String recipientId = isSelfPayer
-                        ? contact.userId
-                        : _currentUserId;
-
-                    await _ledgerService.recordSettlement(
-                      contactId: widget.contactId,
-                      payerId: payerId,
-                      payerName: payerName,
-                      recipientId: recipientId,
-                      amount: convertedBalance.abs(),
-                      currency: _activeCurrencyCode,
-                      exchangeRate: _activeCurrencyRate,
-                    );
-
-                    SyncService().processSyncQueue();
-                    HapticFeedback.selectionClick();
-
-                    if (mounted) {
-                      await _loadTransactions();
-                    }
-                  } catch (e) {
-                    debugPrint("Failed to record settlement: $e");
-                  }
-                },
-              );
-            },
-            builder: (context, isActive) => AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RichText(
+              overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+                children: [
+                  TextSpan(text: balanceText),
+                  TextSpan(
+                    text: absBalanceStr,
+                    style: TextStyle(
+                      color: balanceColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: isActive
-                    ? colors.cardLight
-                    : colors.cardLight.withValues(alpha: 0),
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
@@ -352,12 +356,12 @@ class _IndividualLedgerDetailScreenState
                 colorFilter: ColorFilter.mode(balanceColor, BlendMode.srcIn),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
+  
   Widget _buildFloatingActionButton() {
     final colors = context.colors;
 
@@ -495,7 +499,7 @@ Widget _buildFloatingInputDock() {
     );
   }
 
-  Future<void> _showSettlementSheet({
+  /*Future<void> _showSettlementSheet({
     required BuildContext context,
     required String title,
     required String description,
@@ -631,6 +635,7 @@ Widget _buildFloatingInputDock() {
     );
   }
 
+*/
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -718,7 +723,7 @@ Widget _buildFloatingInputDock() {
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
@@ -790,7 +795,7 @@ Widget _buildFloatingInputDock() {
                             ),
                           )
                         : ListView.builder(
-                            physics: const BouncingScrollPhysics(),
+                            physics: const ClampingScrollPhysics(),
                             padding: EdgeInsets.only(
                               top: 8,
                               bottom: bottomScrollClearance,

@@ -21,24 +21,18 @@ import 'services/sync_service.dart';
 import 'services/fcm_service.dart';
 import 'services/notification_service.dart';
 import 'services/subscription_service.dart';
+import 'services/websocket_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'dart:async' show StreamSubscription, unawaited;
 
 // App Lock Gate import
 import 'widgets/app_lock_gate.dart';
 
 final ValueNotifier<List<String>> debugAuthLogs = ValueNotifier<List<String>>([]);
+StreamSubscription<Map<String, dynamic>>? _wsLedgerSub;
 
-void logAuthDebug(String msg) {
-  final now = DateTime.now().toIso8601String().substring(11, 23);
-  final line = '[$now] $msg';
-  debugPrint(line);
-  debugAuthLogs.value = [...debugAuthLogs.value, line];
-}
 
-void logErrorOnScreen(String source, Object error, [StackTrace? stack]) {
-  final shortStack = stack?.toString().split('\n').take(2).join(' | ') ?? '';
-  logAuthDebug('ERROR [$source]: $error${shortStack.isNotEmpty ? ' ($shortStack)' : ''}');
-}
+
 
 /// -------------------------------------------------------------
 /// DEV TESTING HELPER:
@@ -59,6 +53,14 @@ Future<void> devResetAllAppData() async {
   }
 
   try {
+    await _wsLedgerSub?.cancel();
+    _wsLedgerSub = null;
+    await WebSocketService.instance.disconnect();
+  } catch (e) {
+    debugPrint('⚠️ [DEV RESET] WebSocket disconnect error: $e');
+  }
+
+  try {
     await SyncService().stopAndReset();
   } catch (e) {
     debugPrint('⚠️ [DEV RESET] Sync service reset error: $e');
@@ -75,8 +77,7 @@ Future<void> devResetAllAppData() async {
   }
 
   try {
-    await PreferencesService.saveLastSyncedAt(0);
-    await PreferencesService.setInitialHydrationComplete(false);
+    await PreferencesService.clearAll();
   } catch (_) {}
 
   try {
@@ -92,20 +93,14 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
-    logErrorOnScreen('FlutterError', details.exception, details.stack);
   };
   PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-    logErrorOnScreen('AsyncError', error, stack);
     return true;
   };
 
   await PreferencesService.initTheme();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final localSession = await DatabaseHelper.instance.getActiveUserSession();
-  logAuthDebug(
-    'Init done. currentUser=${FirebaseAuth.instance.currentUser?.uid}, '
-    'sqliteUser=${localSession?['id']}',
-  );
   // -------------------------------------------------------------
   // 💳 REVENUECAT SUBSCRIPTIONS INIT (iOS & Android only)
   // -------------------------------------------------------------
@@ -126,12 +121,31 @@ void main() async {
 
   FcmService().initializeForegroundListeners();
 
+  if (!kIsWeb) {
+    await _wsLedgerSub?.cancel();
+    _wsLedgerSub = WebSocketService.instance.ledgerEvents.listen((event) {
+      unawaited(SyncService().handleLedgerEvent(event));
+    });
+  }
+
   bool didBootstrapOnAuth = false;
   final authBootstrapSyncService = SyncService();
 
   FirebaseAuth.instance.authStateChanges().listen((User? user) {
-    logAuthDebug('authStateChanges listener fired: uid=${user?.uid}');
-    if (user == null) return;
+    if (user == null) {
+      didBootstrapOnAuth = false;
+      if (!kIsWeb) {
+        unawaited(WebSocketService.instance.disconnect());
+      }
+      return;
+    }
+
+    // Wait until interactive sign-in / post-sign-in setup finishes
+    if (AuthService.isPostSignInRunning.value) return;
+
+    if (!kIsWeb) {
+      unawaited(WebSocketService.instance.connect());
+    }
 
     FcmService().registerDeviceToken(user.uid);
     if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
@@ -144,9 +158,8 @@ void main() async {
         try {
           await authBootstrapSyncService.bootstrapUserSessionIfEmpty(user.uid);
           await authBootstrapSyncService.processSyncQueue();
-        } catch (e) {
-          logErrorOnScreen('AuthBootstrap', e);
-        }
+          await authBootstrapSyncService.catchUpSyncIfNeeded(user.uid);
+        } catch (_) {}
       });
     }
   });
@@ -162,7 +175,7 @@ void main() async {
 
   // -------------------------------------------------------------
   // ⚠️ DEV ONLY: Uncomment to wipe state
-  //await devResetAllAppData();
+   //await devResetAllAppData();
   // -------------------------------------------------------------
 
   await DatabaseHelper.instance.database;
@@ -190,8 +203,36 @@ void main() async {
   
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !kIsWeb) {
+      unawaited(WebSocketService.instance.ensureConnected());
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) {
+        unawaited(SyncService().catchUpSyncIfNeeded(uid));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -244,10 +285,6 @@ class MyApp extends StatelessWidget {
                   return StreamBuilder<User?>(
                     stream: FirebaseAuth.instance.authStateChanges(),
                     builder: (context, snapshot) {
-                      logAuthDebug(
-                        'Stream state=${snapshot.connectionState}, hasData=${snapshot.hasData}, '
-                        'uid=${snapshot.data?.uid}, postSignIn=$isPostSignIn, hydrating=$isHydrating',
-                      );
                       if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Scaffold(
                           body: Center(child: CircularProgressIndicator()),

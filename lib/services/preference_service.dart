@@ -91,7 +91,7 @@ static Future<void> setSyncWifiOnly(bool value) async {
 
   static Future<bool> getDailyReminderEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyDailyReminderEnabled) ?? true;
+    return prefs.getBool(_keyDailyReminderEnabled) ?? false;
   }
 
   // Reminder time

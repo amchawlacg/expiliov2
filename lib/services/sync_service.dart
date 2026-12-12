@@ -10,6 +10,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../database/database_helper.dart';
 import '../models/attachment.dart';
+import '../models/group.dart';
+import '../models/group_member_model.dart';
 import '../models/shared_transaction.dart';
 import '../models/sync_queue_item.dart';
 import '../models/transaction.dart';
@@ -251,6 +253,9 @@ class SyncService {
         // Routed safely to the group sync handler
         return await _processGroupSync(item);
 
+      case 'contact':
+        return await _processContactSync(item);
+
       case 'group_member':
         return await _processGroupMemberSync(item);
 
@@ -346,6 +351,54 @@ class SyncService {
       default:
         return false;
     }
+  }
+
+  /// Handles outgoing Contact updates (e.g. cleared_at cutoff)
+  Future<bool> _processContactSync(SyncQueueItem item) async {
+    if (item.action != 'UPDATE' && item.action != 'CREATE') {
+      // Contact creation/deletion is handled via /share-code/connect
+      return true;
+    }
+
+    final Map<String, dynamic> payloadMap = item.payload is String
+        ? jsonDecode(item.payload as String)
+        : (item.payload is Map
+            ? Map<String, dynamic>.from(item.payload as Map)
+            : <String, dynamic>{});
+
+    String? currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUserId == null || currentUserId.isEmpty) {
+      final session = await _database.getActiveUserSession();
+      currentUserId = session?['id']?.toString();
+    }
+
+    if (currentUserId == null || currentUserId.isEmpty) {
+      appLog('⚠️ [SYNC] Skipping contact sync: no active user_id available.');
+      return false;
+    }
+
+    final String contactUserId =
+        (payloadMap['user_id'] ?? payloadMap['id'] ?? item.entityId).toString();
+
+    final bodyData = jsonEncode({
+      'user_id': currentUserId,
+      'contact_user_id': contactUserId,
+      'cleared_at': payloadMap['cleared_at'],
+    });
+
+    appLog('🟡 [SYNC] Pushing contact update: $bodyData');
+    final response = await http.post(
+      Uri.parse('$_baseUrl/contacts'),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-User-Id': currentUserId,
+      },
+      body: bodyData,
+    );
+    appLog('🔵 [SYNC] Contact response code: ${response.statusCode}');
+    appLog('🔴 [SYNC] Contact response body: ${response.body}');
+
+    return response.statusCode == 200 || response.statusCode == 201;
   }
 
   /// Dispatches profile updates (name, avatar_id) to your REST backend
@@ -709,6 +762,10 @@ class SyncService {
     _connectivitySubscription = null;
     _isSyncing = false;
     _isPulling = false;
+    _isRunningTargetedPull = false;
+    _lastTargetedPullAt = null;
+    _lastLedgerFingerprints.clear();
+    _lastLedgerCheckAt = null;
     await Future.delayed(const Duration(milliseconds: 100));
   }
 
@@ -746,8 +803,10 @@ class SyncService {
   }
 
   bool _isPulling = false;
+  bool _isRunningTargetedPull = false;
+  DateTime? _lastTargetedPullAt;
 
-  /// Pulls personal transactions, attachments, contacts, and shared transactions
+  /// Pulls personal transactions, attachments, contacts, groups, and shared transactions
   Future<bool> pullRemoteData(String userId, {bool force = false}) async {
     if (_isPulling) return false;
     _isPulling = true;
@@ -765,100 +824,150 @@ class SyncService {
       }
 
       isInitialHydrating.value = true;
-      final cacheBuster = DateTime.now().millisecondsSinceEpoch;
-      final uri = Uri.parse(
-        '$_baseUrl/transactions?user_id=$userId&_cb=$cacheBuster',
-      );
 
-      final response = await http
-          .get(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              'Pragma': 'no-cache',
-              'Expires': '0',
-              'X-User-Id': userId,
-            },
-          )
-          .timeout(const Duration(seconds: 15));
+      bool txOk = false;
+      List<AttachmentModel> attachments = [];
 
-      if (response.statusCode != 200) {
-        debugPrint(
-          '❌ [SYNC] Failed to fetch remote transactions. Code: ${response.statusCode} Body: ${response.body}',
+      // 1. Personal transactions & attachments (isolated)
+      try {
+        final cacheBuster = DateTime.now().millisecondsSinceEpoch;
+        final uri = Uri.parse(
+          '$_baseUrl/transactions?user_id=$userId&_cb=$cacheBuster',
         );
-        return false;
-      }
 
-      final dynamic decoded = jsonDecode(response.body);
-      final List<dynamic> rawList = decoded is List
-          ? decoded
-          : (decoded is Map && decoded['transactions'] is List)
-          ? decoded['transactions'] as List<dynamic>
-          : (decoded is Map && decoded['data'] is List)
-          ? decoded['data'] as List<dynamic>
-          : [];
+        final response = await http
+            .get(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache',
+                'Expires': '0',
+                'X-User-Id': userId,
+              },
+            )
+            .timeout(const Duration(seconds: 15));
 
-      debugPrint(
-        '📥 [SYNC] Fetched ${rawList.length} raw transaction rows from server for $userId',
-      );
-      final List<TransactionModel> transactions = [];
-      final List<AttachmentModel> attachments = [];
+        if (response.statusCode == 200) {
+          final dynamic decoded = jsonDecode(response.body);
+          final List<dynamic> rawList = decoded is List
+              ? decoded
+              : (decoded is Map && decoded['transactions'] is List)
+              ? decoded['transactions'] as List<dynamic>
+              : (decoded is Map && decoded['data'] is List)
+              ? decoded['data'] as List<dynamic>
+              : [];
 
-      for (var item in rawList) {
-        final Map<String, dynamic> map = Map<String, dynamic>.from(item);
-        final List<AttachmentModel> itemAttachments = [];
+          debugPrint(
+            '📥 [SYNC] Fetched ${rawList.length} raw transaction rows from server for $userId',
+          );
+          final List<TransactionModel> transactions = [];
+          final Map<String, Set<int>> remoteAttachmentIdsByTx = {};
 
-        if (map['attachments'] != null && map['attachments'] is List) {
-          for (var aMap in (map['attachments'] as List)) {
-            final att = AttachmentModel.fromMap(
-              Map<String, dynamic>.from(aMap),
+          for (var item in rawList) {
+            final Map<String, dynamic> map = Map<String, dynamic>.from(item);
+            final String txId = (map['id'] ?? '').toString();
+            final List<AttachmentModel> itemAttachments = [];
+
+            if (txId.isNotEmpty) {
+              remoteAttachmentIdsByTx.putIfAbsent(txId, () => <int>{});
+            }
+
+            if (map['attachments'] != null && map['attachments'] is List) {
+              for (var aMap in (map['attachments'] as List)) {
+                final att = AttachmentModel.fromMap(
+                  Map<String, dynamic>.from(aMap),
+                );
+                itemAttachments.add(att);
+                attachments.add(att);
+                if (txId.isNotEmpty && att.id != null) {
+                  remoteAttachmentIdsByTx[txId]!.add(att.id!);
+                }
+              }
+            }
+
+            transactions.add(
+              TransactionModel.fromMap(map, attachments: itemAttachments),
             );
-            itemAttachments.add(att);
-            attachments.add(att);
           }
-        }
 
-        transactions.add(
-          TransactionModel.fromMap(map, attachments: itemAttachments),
+          await _reconcileDeletedRemoteAttachments(remoteAttachmentIdsByTx);
+
+          await _database.hydrateDatabaseFromRemote(
+            transactions: transactions,
+            attachments: attachments,
+          );
+
+          await _attachmentService.recalculateAndPersistStorageUsed();
+          txOk = true;
+          debugPrint(
+            '✅ [SYNC] Successfully restored ${transactions.length} transactions and ${attachments.length} attachments.',
+          );
+        } else {
+          debugPrint(
+            '❌ [SYNC] Failed to fetch remote transactions. Code: ${response.statusCode} Body: ${response.body}',
+          );
+        }
+      } catch (e, stack) {
+        debugPrint('❌ [SYNC] Transactions hydration error: $e\n$stack');
+      }
+
+      // 2. Contacts & Groups in parallel (must finish before shared_transactions for FK safety)
+      bool contactsOk = false;
+      bool groupsOk = false;
+      try {
+        final results = await Future.wait<bool>([
+          pullRemoteContacts(userId),
+          pullRemoteGroups(userId),
+        ]);
+        contactsOk = results[0];
+        groupsOk = results[1];
+      } catch (e, stack) {
+        debugPrint(
+          '❌ [SYNC] Parallel contacts/groups hydration error: $e\n$stack',
         );
       }
 
-      await _database.hydrateDatabaseFromRemote(
-        transactions: transactions,
-        attachments: attachments,
-      );
+      // 3. Shared ledger transactions (isolated)
+      bool sharedOk = false;
+      try {
+        sharedOk = await pullRemoteSharedTransactions(userId);
+      } catch (e, stack) {
+        debugPrint('❌ [SYNC] Shared transactions hydration error: $e\n$stack');
+      }
 
-      // Recalculate local storage directly from hydrated SQLite attachments
-      await _attachmentService.recalculateAndPersistStorageUsed();
-
-      // Hydrate contacts
-      await pullRemoteContacts(userId);
-
-      // Hydrate shared ledger transactions
-      await pullRemoteSharedTransactions(userId);
-
-      // Hydrate user profile, plan & quotas
-      await pullRemoteUserProfile(userId);
+      // 4. User profile, plan & quotas (isolated)
+      try {
+        await pullRemoteUserProfile(userId);
+      } catch (e, stack) {
+        debugPrint('❌ [SYNC] User profile hydration error: $e\n$stack');
+      }
 
       // Notify all screens to refresh data immediately
       onDataChanged.value++;
 
-      if (attachments.isNotEmpty) {
-        await _downloadMissingThumbnails(attachments);
+      // 5. Download missing thumbnails after hydration (isolated)
+      if (!kIsWeb && attachments.isNotEmpty) {
+        try {
+          await _downloadMissingThumbnails(attachments);
+        } catch (e, stack) {
+          debugPrint('❌ [SYNC] Thumbnail download error: $e\n$stack');
+        }
       }
 
-      await PreferencesService.saveLastSyncedAt(
-        DateTime.now().millisecondsSinceEpoch,
-      );
-      await PreferencesService.setInitialHydrationComplete(true);
-      debugPrint(
-        '✅ [SYNC] Successfully restored ${transactions.length} transactions and ${attachments.length} attachments.',
-      );
-      return true;
-    } on TimeoutException {
-      debugPrint('⏱️ [SYNC] pullRemoteData timed out after 15 seconds.');
-      return false;
+      final allCoreSynced = txOk && contactsOk && groupsOk && sharedOk;
+      if (allCoreSynced) {
+        await PreferencesService.saveLastSyncedAt(
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        await PreferencesService.setInitialHydrationComplete(true);
+      } else {
+        debugPrint(
+          '⚠️ [SYNC] Partial hydration (tx: $txOk, contacts: $contactsOk, groups: $groupsOk, shared: $sharedOk) — will retry remaining tables on next launch.',
+        );
+      }
+
+      return allCoreSynced;
     } catch (e, stack) {
       debugPrint('❌ [SYNC] Error during pullRemoteData: $e\n$stack');
       return false;
@@ -935,6 +1044,65 @@ class SyncService {
     }
   }
 
+  Future<void> _reconcileDeletedRemoteAttachments(
+    Map<String, Set<int>> remoteAttachmentIdsByTx,
+  ) async {
+    if (remoteAttachmentIdsByTx.isEmpty) return;
+
+    final db = await _database.database;
+    for (final entry in remoteAttachmentIdsByTx.entries) {
+      final String txId = entry.key;
+      final Set<int> activeRemoteIds = entry.value;
+
+      final localRows = await db.query(
+        'attachments',
+        columns: ['id', 'local_path', 'local_thumbnail_path', 'is_synced'],
+        where: 'transaction_id = ? AND is_synced = 1',
+        whereArgs: [txId],
+      );
+
+      for (final row in localRows) {
+        final int? localId = row['id'] as int?;
+        if (localId == null || activeRemoteIds.contains(localId)) continue;
+
+        if (!kIsWeb) {
+          for (final col in ['local_path', 'local_thumbnail_path']) {
+            final String? filePath = row[col] as String?;
+            if (filePath != null && filePath.isNotEmpty) {
+              try {
+                final f = File(filePath);
+                if (f.existsSync()) {
+                  f.deleteSync();
+                }
+              } catch (_) {}
+            }
+          }
+        }
+
+        await db.delete('attachments', where: 'id = ?', whereArgs: [localId]);
+      }
+    }
+  }
+
+  /// Background thumbnail refresh after initial load on mobile
+  void scheduleBackgroundThumbnailSync() {
+    if (kIsWeb) return;
+    unawaited(() async {
+      try {
+        final db = await _database.database;
+        final rows = await db.query(
+          'attachments',
+          where: 'is_deleted = 0 AND (local_thumbnail_path IS NULL OR local_thumbnail_path = \'\')',
+        );
+        if (rows.isEmpty) return;
+        final missing = rows.map((r) => AttachmentModel.fromMap(r)).toList();
+        await _downloadMissingThumbnails(missing);
+      } catch (e) {
+        appLog('⚠️ [SYNC] Background thumbnail refresh error: $e');
+      }
+    }());
+  }
+
   Future<bool> pullRemoteContacts(String userId) async {
     try {
       final cacheBuster = DateTime.now().millisecondsSinceEpoch;
@@ -984,6 +1152,253 @@ class SyncService {
     }
   }
 
+  Future<bool> pullRemoteGroups(String userId) async {
+    try {
+      final cacheBuster = DateTime.now().millisecondsSinceEpoch;
+      final uri = Uri.parse(
+        '$_baseUrl/groups?user_id=${Uri.encodeComponent(userId)}&_cb=$cacheBuster',
+      );
+
+      final response = await http
+          .get(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+              'Expires': '0',
+              'X-User-Id': userId,
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode != 200) {
+        appLog(
+          '❌ [SYNC] Failed to fetch remote groups. Code: ${response.statusCode}',
+        );
+        return false;
+      }
+
+      final dynamic decoded = jsonDecode(response.body);
+      final List<dynamic> rawList = decoded is List
+          ? decoded
+          : (decoded is Map && decoded['groups'] is List)
+          ? decoded['groups'] as List<dynamic>
+          : (decoded is Map && decoded['data'] is List)
+          ? decoded['data'] as List<dynamic>
+          : [];
+
+      final List<GroupModel> remoteGroups = rawList.map((item) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final rawMembers = map['members'] is List
+            ? (map['members'] as List)
+            : const [];
+        final members = rawMembers
+            .map(
+              (m) => GroupMemberModel.fromMap(
+                Map<String, dynamic>.from(m as Map),
+              ),
+            )
+            .toList();
+        return GroupModel.fromMap(map, members: members);
+      }).toList();
+
+      await _database.hydrateGroupsFromRemote(remoteGroups);
+      appLog(
+        '✅ [SYNC] Successfully hydrated ${remoteGroups.length} remote groups.',
+      );
+      return true;
+    } on TimeoutException {
+      appLog('⏱️ [SYNC] pullRemoteGroups timed out after 15 seconds.');
+      return false;
+    } catch (e, stack) {
+      appLog('❌ [SYNC] Error during pullRemoteGroups: $e\n$stack');
+      return false;
+    }
+  }
+
+  Future<void> _runTargetedPull(String userId, String? syncType) async {
+    final now = DateTime.now();
+    if (_isRunningTargetedPull) return;
+    if (_lastTargetedPullAt != null &&
+        now.difference(_lastTargetedPullAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+
+    _isRunningTargetedPull = true;
+    _lastTargetedPullAt = now;
+
+    try {
+      switch (syncType) {
+        case 'groups':
+        case 'group_members':
+          await pullRemoteGroups(userId);
+          await pullRemoteSharedTransactions(userId);
+          break;
+        case 'shared_transactions':
+          await pullRemoteGroups(userId);
+          await pullRemoteSharedTransactions(userId);
+          break;
+        case 'transactions':
+          await pullRemoteData(userId, force: true);
+          return;
+        case 'attachments':
+          await pullRemoteData(userId, force: true);
+          return;
+        case 'contacts':
+          await pullRemoteContacts(userId);
+          break;
+        case 'profile':
+          await pullRemoteUserProfile(userId);
+          break;
+        default:
+          await pullRemoteGroups(userId);
+          await pullRemoteContacts(userId);
+          await pullRemoteSharedTransactions(userId);
+          break;
+      }
+
+      onDataChanged.value++;
+    } finally {
+      _isRunningTargetedPull = false;
+    }
+  }
+
+  /// Handles incoming FCM silent data messages (`action: SYNC_DATA`)
+  Future<void> handleSilentSyncMessage(Map<String, dynamic> data) async {
+    final action = data['action']?.toString();
+    if (action != 'SYNC_DATA') return;
+
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null || userId.isEmpty) return;
+
+    final syncType = data['sync_type']?.toString();
+    appLog('📩 [SYNC] Received FCM SYNC_DATA (sync_type: ${syncType ?? 'all'})');
+
+    await _runTargetedPull(userId, syncType);
+  }
+
+  /// Handles incoming WebSocket `ledger_event` messages
+  Future<void> handleLedgerEvent(Map<String, dynamic> message) async {
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null || userId.isEmpty) return;
+
+    final entity = message['entity']?.toString();
+    final eventName = message['event']?.toString() ?? 'unknown';
+    appLog('⚡ [WS-SYNC] Received $eventName (entity: ${entity ?? 'all'})');
+
+    await _runTargetedPull(userId, entity);
+  }
+
+  final Map<String, String> _lastLedgerFingerprints = {};
+  DateTime? _lastLedgerCheckAt;
+
+  /// Checks lightweight /ledger-check fingerprint and pulls only changed ledger tables
+  Future<void> catchUpSyncIfNeeded(String userId) async {
+    if (userId.isEmpty) return;
+
+    final isHydrated = await PreferencesService.isInitialHydrationComplete();
+    if (!isHydrated) {
+      await pullRemoteData(userId);
+      return;
+    }
+
+    if (_isPulling || _isRunningTargetedPull) return;
+
+    final now = DateTime.now();
+    if (_lastLedgerCheckAt != null &&
+        now.difference(_lastLedgerCheckAt!) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastLedgerCheckAt = now;
+
+    try {
+      final cacheBuster = now.millisecondsSinceEpoch;
+      final uri = Uri.parse(
+        '$_baseUrl/ledger-check?user_id=${Uri.encodeComponent(userId)}&_cb=$cacheBuster',
+      );
+
+      final response = await http
+          .get(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+              'Expires': '0',
+              'X-User-Id': userId,
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode != 200) {
+        appLog(
+          '⚠️ [SYNC] /ledger-check returned ${response.statusCode}; skipping catch-up pull.',
+        );
+        return;
+      }
+
+      final Map<String, dynamic> remote = Map<String, dynamic>.from(
+        jsonDecode(response.body) as Map,
+      );
+
+      final String contactsFp = (remote['contacts'] ?? '').toString();
+      final String groupsFp = (remote['groups'] ?? '').toString();
+      final String sharedFp = (remote['shared_transactions'] ?? '').toString();
+
+      final bool contactsChanged =
+          contactsFp.isNotEmpty &&
+          _lastLedgerFingerprints['contacts'] != contactsFp;
+      final bool groupsChanged =
+          groupsFp.isNotEmpty &&
+          _lastLedgerFingerprints['groups'] != groupsFp;
+      final bool sharedChanged =
+          sharedFp.isNotEmpty &&
+          _lastLedgerFingerprints['shared_transactions'] != sharedFp;
+
+      if (!contactsChanged && !groupsChanged && !sharedChanged) {
+        appLog('⚡ [SYNC] /ledger-check: no ledger changes detected.');
+        return;
+      }
+
+      appLog(
+        '🔄 [SYNC] /ledger-check detected changes (contacts: $contactsChanged, groups: $groupsChanged, shared: $sharedChanged)',
+      );
+
+      bool anyUpdated = false;
+
+      if (contactsChanged) {
+        final ok = await pullRemoteContacts(userId);
+        if (ok) {
+          _lastLedgerFingerprints['contacts'] = contactsFp;
+          anyUpdated = true;
+        }
+      }
+
+      if (groupsChanged) {
+        final ok = await pullRemoteGroups(userId);
+        if (ok) {
+          _lastLedgerFingerprints['groups'] = groupsFp;
+          anyUpdated = true;
+        }
+      }
+
+      if (sharedChanged) {
+        final ok = await pullRemoteSharedTransactions(userId);
+        if (ok) {
+          _lastLedgerFingerprints['shared_transactions'] = sharedFp;
+          anyUpdated = true;
+        }
+      }
+
+      if (anyUpdated) {
+        onDataChanged.value++;
+      }
+    } catch (e) {
+      appLog('⚠️ [SYNC] /ledger-check error: $e');
+    }
+  }
+
   /// Pulls all shared transactions involving the current user (1-to-1 or group splits)
   Future<bool> pullRemoteSharedTransactions(String userId) async {
     try {
@@ -1022,50 +1437,9 @@ class SyncService {
           .toList();
 
       if (remoteSharedTxs.isNotEmpty) {
-        final db = await _database.database;
-
-        // 1. Fetch group cutoffs for this user
-        final memberRows = await db.query(
-          'group_members',
-          columns: ['group_id', 'cleared_at'],
-          where: 'user_id = ? AND cleared_at IS NOT NULL',
-          whereArgs: [userId],
-        );
-        final Map<String, DateTime> groupCutoffs = {
-          for (final row in memberRows)
-            row['group_id'] as String: DateTime.parse(
-              row['cleared_at'] as String,
-            ),
-        };
-
-        // 2. Fetch contact cutoffs
-        final contactRows = await db.query(
-          'contacts',
-          columns: ['id', 'cleared_at'],
-          where: 'cleared_at IS NOT NULL',
-        );
-        final Map<String, DateTime> contactCutoffs = {
-          for (final row in contactRows)
-            row['id'] as String: DateTime.parse(row['cleared_at'] as String),
-        };
-
-        // 3. Filter out any transactions created before or on the cutoff date
-        final visibleTxs = remoteSharedTxs.where((tx) {
-          if (tx.groupId != null && groupCutoffs.containsKey(tx.groupId)) {
-            final cutoff = groupCutoffs[tx.groupId]!;
-            if (!tx.date.isAfter(cutoff)) return false;
-          }
-          if (tx.contactId != null &&
-              contactCutoffs.containsKey(tx.contactId)) {
-            final cutoff = contactCutoffs[tx.contactId]!;
-            if (!tx.date.isAfter(cutoff)) return false;
-          }
-          return true;
-        }).toList();
-
-        await _database.hydrateSharedTransactionsFromRemote(visibleTxs);
+        await _database.hydrateSharedTransactionsFromRemote(remoteSharedTxs);
         appLog(
-          '✅ [SYNC] Restored ${visibleTxs.length} shared transactions (${remoteSharedTxs.length - visibleTxs.length} filtered out due to cleared history).',
+          '✅ [SYNC] Restored ${remoteSharedTxs.length} shared transactions.',
         );
       }
 

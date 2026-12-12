@@ -357,9 +357,15 @@ class AttachmentService {
       await Directory(thumbDir).create(recursive: true);
 
       final String timeStamp = DateTime.now().millisecondsSinceEpoch.toString();
+      final String cleanBaseName = p.basenameWithoutExtension(
+        attachment.fileName,
+      );
+      final String safeBaseName = cleanBaseName.isNotEmpty
+          ? cleanBaseName
+          : 'attachment';
       final String thumbPath = p.join(
         thumbDir,
-        'thumb_${timeStamp}_${attachment.fileName}.jpg',
+        'thumb_${timeStamp}_$safeBaseName.jpg',
       );
 
       final File localFile = File(thumbPath);

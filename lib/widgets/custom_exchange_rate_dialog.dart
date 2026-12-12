@@ -33,7 +33,7 @@ class CustomExchangeRateDialog {
             fontSize: 16,
           ),
         ),
-        contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+        contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         content: SizedBox(
           width: 320,
           child: Row(
@@ -42,46 +42,49 @@ class CustomExchangeRateDialog {
                 "1 $sourceCurrency =",
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: colors.cardLight.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(12),
+                child: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  textAlign: TextAlign.center,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(
+                      RegExp(r'^\d*\.?\d*'),
+                    ),
+                  ],
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w400,
                   ),
-                  child: TextField(
-                    controller: controller,
-                    autofocus: true,
-                    textAlign: TextAlign.center,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: "0.00",
+                    hintStyle: TextStyle(
+                      color: colors.textSecondary.withValues(alpha: 0.5),
+                      fontSize: 14,
                     ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d*'),
-                      ),
-                    ],
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                    filled: true,
+                    fillColor: colors.cardLight,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
                     ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                      border: InputBorder.none,
-                      hintText: "0.00",
-                      hintStyle: TextStyle(
-                        color: colors.textSecondary.withValues(alpha: 0.5),
-                      ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: colors.hero, width: 1.5),
                     ),
                   ),
                 ),
@@ -91,8 +94,8 @@ class CustomExchangeRateDialog {
                 baseCurrency,
                 style: TextStyle(
                   color: colors.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ],
@@ -123,7 +126,7 @@ class CustomExchangeRateDialog {
                     "Cancel",
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       fontSize: 14,
                     ),
                   ),
@@ -155,7 +158,7 @@ class CustomExchangeRateDialog {
                     "Apply",
                     style: TextStyle(
                       color: confirmTextColor,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w400,
                       fontSize: 14,
                     ),
                   ),
@@ -165,6 +168,8 @@ class CustomExchangeRateDialog {
           ),
         ],
       ),
-    );
+    )..whenComplete(controller.dispose);
+  
+  
   }
 }

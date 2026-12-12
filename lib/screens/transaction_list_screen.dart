@@ -325,10 +325,10 @@ class TransactionListScreenState extends State<TransactionListScreen> {
 
   Widget _buildCardContainer(List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: context.colors.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(children: children),
     );
@@ -470,7 +470,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],
@@ -1168,7 +1168,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1674,7 +1674,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                       )
                     : SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.only(top: 4, bottom: 0),
+                        padding: const EdgeInsets.only(top: 12, bottom: 16),
                         child: _buildCardContainer(
                           List.generate(currentList.length * 2 - 1, (index) {
                             if (index.isOdd) {

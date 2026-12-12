@@ -22,6 +22,7 @@ import '../../constants/avatar_constants.dart';
 import 'dart:async';
 import 'package:local_auth/local_auth.dart';
 import '../../services/notification_service.dart';
+import '../connect_user_screen.dart';
 import '../invoice_gallery_screen.dart';
 import '../subscription_screen.dart';
 
@@ -49,7 +50,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String baseCurrency = CurrencyConstants.supportedCurrencies.first;
   String selectedTheme = "System Default";
   bool isBiometricEnabled = true;
-  bool isDailyReminderEnabled = true;
+  bool isDailyReminderEnabled = false;
   TimeOfDay reminderTime = const TimeOfDay(hour: 21, minute: 0);
   // Sync & Storage
   double storageUsedMB = 42.5;
@@ -372,7 +373,7 @@ Future<void> _handleDeleteAccount() async {
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -773,7 +774,8 @@ Future<void> _handleDeleteAccount() async {
                                   "Cancel",
                                   style: TextStyle(
                                     color: colors.textPrimary,
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w400,
+                                    fontSize: 14,
                                   ),
                                 ),
                               ),
@@ -809,7 +811,8 @@ Future<void> _handleDeleteAccount() async {
                                   "OK",
                                   style: TextStyle(
                                     color: colors.hero,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w400,
+                                    fontSize: 14,
                                   ),
                                 ),
                               ),
@@ -921,7 +924,7 @@ Future<void> _handleDeleteAccount() async {
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -994,7 +997,7 @@ Future<void> _handleDeleteAccount() async {
               AbsorbPointer(
                 absorbing: _isDeleting,
                 child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
+                  physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.only(top: 15, bottom: 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1010,6 +1013,25 @@ Future<void> _handleDeleteAccount() async {
                             // Card 1: Preferences
                             _buildSectionHeader("Preferences"),
                             _buildCardContainer([
+                              _buildSettingTile(
+                                keyId: "connect_user",
+                                svgAsset: "assets/icons/components/show_qr.svg",
+                                title: "Connect User & Share Code",
+                                trailingIcon: Icons.chevron_right_rounded,
+                                onTap: () async {
+                                  final connected = await Navigator.of(
+                                    context,
+                                  ).push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => const ConnectUserScreen(),
+                                    ),
+                                  );
+                                  if (connected == true) {
+                                    SyncService.onDataChanged.value++;
+                                  }
+                                },
+                              ),
+                              _buildDivider(),
                               _buildSettingTile(
                                 keyId: "subscription",
                                 svgAsset: "assets/profile/crown.svg",
@@ -1207,8 +1229,13 @@ Future<void> _handleDeleteAccount() async {
 
                                     if (!granted) {
                                       if (!mounted) return;
+                                      setState(
+                                        () => isDailyReminderEnabled = false,
+                                      );
+                                      await PreferencesService
+                                          .setDailyReminderEnabled(false);
                                       context.showSnackBar(
-                                        "Notification permission is required to enable reminders.",
+                                        "Enable notifications or allow them before turning this on.",
                                         type: SnackBarType.error,
                                       );
                                       return;
@@ -1507,27 +1534,7 @@ Future<void> _handleDeleteAccount() async {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.hero,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                planTier.toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                          ],
+                            ],
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -1790,7 +1797,7 @@ Future<void> _handleDeleteAccount() async {
                             : colors.textSecondary,
                         fontSize: 11,
                         fontWeight: onSubtitleTap != null
-                            ? FontWeight.w600
+                            ? FontWeight.w400
                             : FontWeight.normal,
                       ),
                     ),
@@ -2361,7 +2368,7 @@ Future<void> _handleDeleteAccount() async {
           fontWeight: FontWeight.w500,
         ),
       ),
-      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
       content: SizedBox(
         width: 320,
         child: TextField(
@@ -2371,8 +2378,10 @@ Future<void> _handleDeleteAccount() async {
           style: TextStyle(
             color: colors.textPrimary,
             fontSize: 14,
+            fontWeight: FontWeight.w400,
           ),
           decoration: InputDecoration(
+            isDense: true,
             hintText: "Your name",
             hintStyle: TextStyle(
               color: colors.textSecondary.withValues(alpha: 0.5),
@@ -2381,8 +2390,8 @@ Future<void> _handleDeleteAccount() async {
             filled: true,
             fillColor: colors.cardLight,
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
+              horizontal: 10,
+              vertical: 10,
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
@@ -2420,7 +2429,7 @@ Future<void> _handleDeleteAccount() async {
                   "Cancel",
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     fontSize: 14,
                   ),
                 ),
@@ -2458,7 +2467,7 @@ Future<void> _handleDeleteAccount() async {
                   "Save",
                   style: TextStyle(
                     color: colors.hero,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w400,
                     fontSize: 14,
                   ),
                 ),
@@ -2469,6 +2478,8 @@ Future<void> _handleDeleteAccount() async {
       ],
     ),
   );
+
+
 }
 
   void _showAvatarPickerSheet() {
@@ -2512,7 +2523,7 @@ Future<void> _handleDeleteAccount() async {
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 16),

@@ -23,25 +23,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   appLog('📩 [FCM-BG] Background message received: ${message.data}');
 
   if (message.data['action'] == 'SYNC_DATA') {
-    final syncType = message.data['sync_type'];
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
-
-    if (currentUserId != null) {
-      if (syncType == 'contacts') {
-        appLog('🔄 [FCM-BG] Triggering background contacts pull...');
-        await SyncService().pullRemoteContacts(currentUserId);
-      } else if (syncType == 'shared_transactions') {
-        appLog('🔄 [FCM-BG] Triggering background shared transactions pull...');
-        await SyncService().pullRemoteSharedTransactions(currentUserId);
-        SyncService.onDataChanged.value++;
-      } else if (syncType == 'transactions') {
-        appLog('🔄 [FCM-BG] Triggering background transactions pull...');
-        await SyncService().pullRemoteData(currentUserId);
-      } else if (syncType == 'profile') {
-        appLog('🔄 [FCM-BG] Triggering background profile & quota pull...');
-        await SyncService().pullRemoteUserProfile(currentUserId);
-      }
-    }
+    await SyncService().handleSilentSyncMessage(
+      Map<String, dynamic>.from(message.data),
+    );
   }
 }
 
@@ -56,21 +40,46 @@ class FcmService {
 
   bool _foregroundListenerInitialized = false;
   StreamSubscription<String>? _tokenRefreshSub;
+  Future<void>? _inFlightRegistration;
+  String? _inFlightUserId;
 
-  /// Register FCM device token with Cloudways backend MySQL
-  Future<void> registerDeviceToken(String userId) async {
+  /// Register FCM device token with Cloudways backend MySQL (coalesces concurrent calls)
+  Future<void> registerDeviceToken(String userId) {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty) return Future.value();
+
+    if (_inFlightRegistration != null && _inFlightUserId == cleanUid) {
+      return _inFlightRegistration!;
+    }
+
+    _inFlightUserId = cleanUid;
+    final future = _performRegisterDeviceToken(cleanUid);
+    _inFlightRegistration = future;
+
+    return future.whenComplete(() {
+      if (_inFlightRegistration == future) {
+        _inFlightRegistration = null;
+        _inFlightUserId = null;
+      }
+    });
+  }
+
+  Future<void> _performRegisterDeviceToken(String userId) async {
     try {
-      // 1. Request notification permissions (vital for iOS and Android 13+)
-      final NotificationSettings settings = await _messaging.requestPermission(
-        alert: false, // We use silent pushes, but system permission is needed for FCM delivery
-        badge: false,
-        sound: false,
-        provisional: true,
-      );
+      // 1. Check current permission status before prompting (vital for iOS and Android 13+)
+      NotificationSettings settings = await _messaging.getNotificationSettings();
+
+      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        settings = await _messaging.requestPermission(
+          alert: false, // We use silent pushes, but system permission is needed for FCM delivery
+          badge: false,
+          sound: false,
+          provisional: true,
+        );
+      }
 
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        appLog('⚠️ [FCM] Notification permissions denied by user.');
-        return;
+        appLog('⚠️ [FCM] Notification banners denied; registering token for silent in-app sync anyway.');
       }
 
       String? token;
@@ -163,39 +172,9 @@ class FcmService {
       appLog('📩 [FCM-FG] Foreground message received: ${message.data}');
 
       if (message.data['action'] == 'SYNC_DATA') {
-        final syncType = message.data['sync_type'];
-        final currentUserId = FirebaseAuth.instance.currentUser?.uid;
-
-        if (currentUserId == null) return;
-
-        switch (syncType) {
-          case 'contacts':
-            appLog('🔄 [FCM-FG] Pulling updated remote contacts...');
-            await SyncService().pullRemoteContacts(currentUserId);
-            break;
-
-          case 'shared_transactions':
-            appLog('🔄 [FCM-FG] Pulling updated remote shared transactions...');
-            await SyncService().pullRemoteSharedTransactions(currentUserId);
-            SyncService.onDataChanged.value++;
-            break;
-
-          case 'transactions':
-            appLog('🔄 [FCM-FG] Pulling updated remote transactions...');
-            await SyncService().pullRemoteData(currentUserId);
-            break;
-
-          case 'profile':
-            appLog('🔄 [FCM-FG] Pulling updated user profile & quotas...');
-            await SyncService().pullRemoteUserProfile(currentUserId);
-            break;
-
-          default:
-            appLog('🔄 [FCM-FG] Pulling all remote data (default)...');
-            await SyncService().pullRemoteContacts(currentUserId);
-            await SyncService().pullRemoteSharedTransactions(currentUserId);
-            await SyncService().pullRemoteData(currentUserId);
-        }
+        await SyncService().handleSilentSyncMessage(
+          Map<String, dynamic>.from(message.data),
+        );
       }
     });
   }

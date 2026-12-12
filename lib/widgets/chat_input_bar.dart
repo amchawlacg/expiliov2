@@ -120,18 +120,22 @@ class _ChatInputBarState extends State<ChatInputBar> {
           constraints: const BoxConstraints(maxWidth: 720),
           child: Container(
             decoration: BoxDecoration(
-  color: Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF1E1F20)
-      : colors.card,
-  borderRadius: BorderRadius.circular(24),
-  boxShadow: [
-    BoxShadow(
-      color: Colors.black.withOpacity(0.08),
-      blurRadius: 16,
-      offset: const Offset(0, 4),
-    ),
-  ],
-),
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF1E1F20)
+                  : colors.card,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+    color: colors.cardLight.withValues(alpha: 0.8),
+    width: 1.0,
+  ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
             padding: const EdgeInsets.all(8),
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -153,7 +157,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         (textPainter.width > (constraints.maxWidth * 0.60) ||
                             widget.controller.text.contains('\n')));
 
-                final bool canSend = !widget.isSending &&
+                final bool canSend =
+                    !widget.isSending &&
                     (widget.controller.text.trim().isNotEmpty ||
                         _pendingAttachment != null);
 
@@ -249,8 +254,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: colors.textSecondary
-                                  .withValues(alpha: 0.25),
+                              color: colors.textSecondary.withValues(
+                                alpha: 0.25,
+                              ),
                               width: 1,
                             ),
                           ),
@@ -283,8 +289,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
                                       : colors.card,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: colors.textSecondary
-                                        .withValues(alpha: 0.25),
+                                    color: colors.textSecondary.withValues(
+                                      alpha: 0.25,
+                                    ),
                                     width: 1,
                                   ),
                                 ),
@@ -310,9 +317,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                       alignment: Alignment.centerRight,
                       children: [
                         Padding(
-                          padding: EdgeInsets.only(
-                            right: shouldWrap ? 0 : 86,
-                          ),
+                          padding: EdgeInsets.only(right: shouldWrap ? 0 : 86),
                           child: TextField(
                             controller: widget.controller,
                             focusNode: widget.focusNode,
@@ -337,8 +342,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
                               border: InputBorder.none,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
+                                horizontal: 12,
+                                vertical: 10,
                               ),
                             ),
                           ),

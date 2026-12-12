@@ -49,7 +49,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 9,
+      version: 1,
       onCreate: _createDB,
       onUpgrade: _onUpgradeDB,
     );
@@ -184,6 +184,7 @@ class DatabaseHelper {
         original_name TEXT NOT NULL,
         custom_nickname TEXT NOT NULL,
         avatar_id INTEGER,
+        cleared_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
@@ -254,61 +255,7 @@ class DatabaseHelper {
   }
 
   Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _createLedgerTables(db);
-    }
-    if (oldVersion < 3) {
-      await db.execute(
-        "ALTER TABLE shared_transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';",
-      );
-      await db.execute(
-        "ALTER TABLE shared_transactions ADD COLUMN exchange_rate REAL NOT NULL DEFAULT 1.0;",
-      );
-      await db.execute(
-        "ALTER TABLE shared_transactions ADD COLUMN base_amount REAL NOT NULL DEFAULT 0.0;",
-      );
-    }
-    if (oldVersion < 4) {
-      // 👈 Add this:
-      await db.execute(
-        "ALTER TABLE shared_transactions ADD COLUMN split_details TEXT;",
-      );
-    }
-    if (oldVersion < 5) {
-      await db.execute('''
-      CREATE TABLE ledger_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        context_type TEXT NOT NULL,
-        context_id TEXT NOT NULL,
-        role TEXT NOT NULL,
-        message TEXT NOT NULL,
-        metadata TEXT,
-        created_at TEXT NOT NULL
-      )
-    ''');
-    }
-    if (oldVersion < 6) {
-      await db.execute("ALTER TABLE group_members ADD COLUMN cleared_at TEXT;");
-      await db.execute("ALTER TABLE contacts ADD COLUMN cleared_at TEXT;");
-    }
-    if (oldVersion < 7) {
-      await db.execute(
-        "ALTER TABLE users ADD COLUMN ai_credits_used INTEGER DEFAULT 0;",
-      );
-      await db.execute(
-        "ALTER TABLE users ADD COLUMN ai_credits_limit INTEGER DEFAULT 10000;",
-      );
-    }
-    if (oldVersion < 8) {
-      await db.execute(
-        "ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'Free';",
-      );
-    }
-    if (oldVersion < 9) {
-      await db.execute(
-        "ALTER TABLE attachments ADD COLUMN file_size INTEGER DEFAULT 0;",
-      );
-    }
+    // Fresh version 1 baseline: all tables and columns are created in _createDB.
   }
 
   Future<void> _seedDefaultCurrencies(Database db) async {
@@ -1828,12 +1775,14 @@ class DatabaseHelper {
         whereArgs: [id],
       );
 
-      await _enqueueSyncAction(
-        txn,
-        entityType: 'shared_transaction',
-        entityId: id,
-        action: 'DELETE',
-      );
+      if (rows > 0) {
+        await _enqueueSyncAction(
+          txn,
+          entityType: 'shared_transaction',
+          entityId: id,
+          action: 'DELETE',
+        );
+      }
       return rows;
     });
   }
@@ -1852,12 +1801,13 @@ class DatabaseHelper {
 
       batch.rawInsert(
         '''
-      INSERT INTO contacts (id, user_id, original_name, custom_nickname, avatar_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO contacts (id, user_id, original_name, custom_nickname, avatar_id, cleared_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         original_name = excluded.original_name,
         custom_nickname = excluded.custom_nickname,
         avatar_id = excluded.avatar_id,
+        cleared_at = COALESCE(excluded.cleared_at, contacts.cleared_at),
         updated_at = excluded.updated_at
     ''',
         [
@@ -1866,6 +1816,7 @@ class DatabaseHelper {
           contact['original_name'],
           contact['custom_nickname'],
           avatarId,
+          contact['cleared_at'],
           contact['created_at'],
           contact['updated_at'],
         ],
@@ -1892,6 +1843,89 @@ class DatabaseHelper {
       }
 
       await batch.commit(noResult: true);
+    });
+  }
+
+  /// Bulk insert/update groups and their members from the cloud without triggering sync_queue
+  Future<void> hydrateGroupsFromRemote(List<GroupModel> groups) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final group in groups) {
+        final groupId = group.id;
+        if (groupId == null || groupId.isEmpty) continue;
+
+        final groupRow = Map<String, dynamic>.from(group.toMap())
+          ..['id'] = groupId;
+
+        await txn.insert(
+          'groups',
+          groupRow,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        final remoteUserIds = <String>{};
+
+        for (final member in group.members) {
+          final userId = member.userId.trim();
+          if (userId.isEmpty) continue;
+          remoteUserIds.add(userId);
+
+          final existing = await txn.query(
+            'group_members',
+            columns: ['id', 'cleared_at'],
+            where: 'group_id = ? AND user_id = ?',
+            whereArgs: [groupId, userId],
+            limit: 1,
+          );
+
+          final joinedAtIso = member.joinedAt.toIso8601String();
+          final clearedAtIso =
+              member.clearedAt?.toIso8601String() ??
+              (existing.isNotEmpty
+                  ? existing.first['cleared_at'] as String?
+                  : null);
+
+          if (existing.isNotEmpty) {
+            await txn.update(
+              'group_members',
+              {
+                'display_name': member.displayName,
+                'joined_at': joinedAtIso,
+                'cleared_at': clearedAtIso,
+              },
+              where: 'id = ?',
+              whereArgs: [existing.first['id']],
+            );
+          } else {
+            await txn.insert('group_members', {
+              'group_id': groupId,
+              'user_id': userId,
+              'display_name': member.displayName,
+              'joined_at': joinedAtIso,
+              'cleared_at': clearedAtIso,
+            });
+          }
+        }
+
+        // Clean up stale members for this group that are no longer on the server
+        final currentMembers = await txn.query(
+          'group_members',
+          columns: ['id', 'user_id'],
+          where: 'group_id = ?',
+          whereArgs: [groupId],
+        );
+
+        for (final row in currentMembers) {
+          final uid = (row['user_id'] as String?) ?? '';
+          if (uid.isNotEmpty && !remoteUserIds.contains(uid)) {
+            await txn.delete(
+              'group_members',
+              where: 'id = ?',
+              whereArgs: [row['id']],
+            );
+          }
+        }
+      }
     });
   }
 

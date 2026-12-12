@@ -233,38 +233,6 @@ class AuthService {
     ).join();
   }
 
-/*  Future<void> _upsertUserProfile({
-    required String uid,
-    required String email,
-    required String firstName,
-    required String lastName,
-    required int avatarNumber,
-  }) async {
-    try {
-      final url = Uri.parse('${EnvConfig.baseUrl}/user/profile');
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'id': uid,
-          'email': email,
-          'first_name': firstName,
-          'last_name': lastName,
-          'avatar_number': avatarNumber,
-        }),
-      );
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('✅ [AUTH] User profile synced with backend.');
-      } else {
-        debugPrint(
-          '⚠️ [AUTH] Failed to sync user profile: ${response.statusCode} ${response.body}',
-        );
-      }
-    } catch (e) {
-      debugPrint('❌ [AUTH] Error syncing profile: $e');
-    }
-  }
-*/
 
 }

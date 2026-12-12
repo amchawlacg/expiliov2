@@ -545,23 +545,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
     final bool isPositive = isIncome ? isIncrease : !isIncrease;
     final badgeColor = isPositive ? colors.income : colors.expense;
-    final badgeBg = isPositive
-        ? colors.incomeBackground
-        : colors.expenseBackground;
 
     final String text = isNew
         ? "New vs $period"
         : "${percentage.toStringAsFixed(0)}% vs $period";
 
-    return Container(
-      margin: const EdgeInsets.only(
-        top: 4,
-      ), // 👈 Placed cleanly below the title
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: badgeBg,
-        borderRadius: BorderRadius.circular(6),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -569,7 +559,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
             isIncrease
                 ? Icons.arrow_upward_rounded
                 : Icons.arrow_downward_rounded,
-            size: 10,
+            size: 11,
             color: badgeColor,
           ),
           const SizedBox(width: 2),
@@ -577,8 +567,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
             text,
             style: TextStyle(
               color: badgeColor,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -893,30 +883,28 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               onChanged(type);
                             }
                           },
-                          builder: (context, isActive) => AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            curve: Curves.easeInOut,
+                          builder: (context, isActive) => Container(
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? (isActive
                                         ? Colors.white.withValues(alpha: 0.14)
                                         : Colors.transparent)
-                                  : (isActive ? colors.cardLight : colors.card),
+                                  : (isActive
+                                        ? colors.cardLight.withValues(
+                                            alpha: 0.5,
+                                          )
+                                        : Colors.transparent),
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 150),
-                              curve: Curves.easeInOut,
+                            child: Text(
+                              type == "expense" ? "Expenses" : "Income",
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
                                 color: isSelected
                                     ? Colors.white
                                     : colors.textPrimary,
-                              ),
-                              child: Text(
-                                type == "expense" ? "Expenses" : "Income",
                               ),
                             ),
                           ),
@@ -1104,6 +1092,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         child: CircularProgressIndicator(color: colors.hero),
                       )
                     : ListView(
+                        physics: const ClampingScrollPhysics(),
                         padding: const EdgeInsets.all(16.0),
                         children: [
                           // SECTION 1: METRICS FINANCIAL HEALTH CARD
@@ -1238,29 +1227,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                                     builder: (context, constraints) {
                                       final bool isCompact =
                                           constraints.maxWidth < 350;
-                                      final titleBlock = Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            isExpenseVelocity
-                                                ? "Spending Velocity"
-                                                : "Earning Velocity",
-                                            style: TextStyle(
-                                              color: colors.textPrimary,
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                          _buildVelocityBadge(
-                                            comp: getVelocityComparison(
-                                              activeVelocityTab,
-                                            ),
-                                            colors: colors,
-                                            isIncome: !isExpenseVelocity,
-                                          ),
-                                        ],
+                                      final titleBlock = Text(
+                                        isExpenseVelocity
+                                            ? "Spending Velocity"
+                                            : "Earning Velocity",
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       );
                                       final toggle = _buildSlidingToggle(
                                         activeType: activeVelocityTab,
@@ -1438,7 +1413,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -1499,7 +1474,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -1547,7 +1522,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
           label,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: colors.textPrimary,
           ),
         ),
@@ -1555,7 +1530,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
           value,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: colors.textPrimary,
           ),
         ),

@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart';
 
 import '../widgets/app_snackbar.dart';
 import '../widgets/tactile_wrapper.dart';
+import 'dart:math' as math;
 
 class ConnectUserScreen extends StatefulWidget {
   const ConnectUserScreen({super.key});
@@ -258,25 +259,47 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
   }
 
   void _onDigitChanged(int index, String value) {
-    if (value.isNotEmpty) {
-      if (value.length > 1) {
-        final cleanDigits = value.replaceAll(RegExp(r'\D'), '');
-        for (int i = 0; i < cleanDigits.length && (index + i) < 6; i++) {
-          _codeControllers[index + i].text = cleanDigits[i];
-        }
-        final nextIndex = (index + cleanDigits.length).clamp(0, 5);
+    final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
+
+    if (digitsOnly.isEmpty) {
+      _codeControllers[index].clear();
+      setState(() {});
+      return;
+    }
+
+    if (digitsOnly.length > 1) {
+      for (int i = 0; i < digitsOnly.length && (index + i) < 6; i++) {
+        _codeControllers[index + i].text = digitsOnly[i];
+      }
+      final int lastFilled = (index + digitsOnly.length - 1).clamp(0, 5);
+      if (_enteredCode.length == 6) {
+        _focusNodes[lastFilled].unfocus();
+        setState(() {});
+        _submitConnect();
+      } else {
+        final int nextIndex = (index + digitsOnly.length).clamp(0, 5);
         _focusNodes[nextIndex].requestFocus();
         setState(() {});
-        return;
       }
+      return;
+    }
 
-      if (index < 5) {
-        _focusNodes[index + 1].requestFocus();
-      } else {
-        _focusNodes[index].unfocus();
-      }
+    // Single digit typed or pasted into a single box
+    _codeControllers[index].text = digitsOnly;
+    _codeControllers[index].selection = const TextSelection.collapsed(
+      offset: 1,
+    );
+
+    if (index < 5) {
+      _focusNodes[index + 1].requestFocus();
+    } else {
+      _focusNodes[index].unfocus();
     }
     setState(() {});
+
+    if (_enteredCode.length == 6) {
+      _submitConnect();
+    }
   }
 
   void _onKeyDown(int index, RawKeyEvent event) {
@@ -474,9 +497,9 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
     return SizedBox(
       width: 44,
       height: 52,
-      child: RawKeyboardListener(
-        focusNode: FocusNode(),
-        onKey: (event) => _onKeyDown(index, event),
+      child: KeyboardListener(
+        focusNode: FocusNode(skipTraversal: true),
+        onKeyEvent: (event) => _onKeyEvent(index, event),
         child: TextField(
           controller: _codeControllers[index],
           focusNode: _focusNodes[index],
@@ -487,10 +510,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
             fontWeight: FontWeight.bold,
             color: colors.textPrimary,
           ),
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(1),
-          ],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
             counterText: "",
             contentPadding: EdgeInsets.zero,
@@ -511,35 +531,14 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
     );
   }
 
-  Widget _buildCornerDecoration(Alignment alignment) {
-    final isTop =
-        alignment == Alignment.topLeft || alignment == Alignment.topRight;
-    final isLeft =
-        alignment == Alignment.topLeft || alignment == Alignment.bottomLeft;
-
-    return Align(
-      alignment: alignment,
-      child: Container(
-        width: 22,
-        height: 22,
-        decoration: BoxDecoration(
-          border: Border(
-            top: isTop
-                ? BorderSide(color: context.colors.hero, width: 3.5)
-                : BorderSide.none,
-            bottom: !isTop
-                ? BorderSide(color: context.colors.hero, width: 3.5)
-                : BorderSide.none,
-            left: isLeft
-                ? BorderSide(color: context.colors.hero, width: 3.5)
-                : BorderSide.none,
-            right: !isLeft
-                ? BorderSide(color: context.colors.hero, width: 3.5)
-                : BorderSide.none,
-          ),
-        ),
-      ),
-    );
+  void _onKeyEvent(int index, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.backspace) {
+      if (_codeControllers[index].text.isEmpty && index > 0) {
+        _focusNodes[index - 1].requestFocus();
+        _codeControllers[index - 1].clear();
+      }
+    }
   }
 
   Future<void> _showSettingsExplanationDialog(BuildContext context) async {
@@ -617,10 +616,188 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
     }
   }
 
+  Widget _buildSquareScanner(BuildContext context, double size) {
+    final colors = context.colors;
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: colors.cardLight.withValues(alpha: 0.8),
+          width: 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: Stack(
+          children: [
+            MobileScanner(
+              controller: _scannerController,
+              onDetect: (capture) {
+                if (_isProcessingScan) return;
+                for (final barcode in capture.barcodes) {
+                  final rawValue = barcode.rawValue;
+                  if (rawValue != null && rawValue.isNotEmpty) {
+                    _isProcessingScan = true;
+                    HapticFeedback.mediumImpact();
+                    _fillCodeFromScan(rawValue);
+                    Future.delayed(const Duration(seconds: 2), () {
+                      if (mounted) _isProcessingScan = false;
+                    });
+                    break;
+                  }
+                }
+              },
+              errorBuilder: (context, error) {
+                debugPrint(
+                  '🚨 CAMERA ERROR: ${error.errorCode} | ${error.errorDetails?.message}',
+                );
+
+                final bool isPermissionDenied =
+                    error.errorCode == MobileScannerErrorCode.permissionDenied;
+
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16.0,
+                      vertical: 8.0,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SvgPicture.asset(
+                          'assets/icons/components/scan_qr.svg',
+                          width: 32,
+                          height: 32,
+                          colorFilter: ColorFilter.mode(
+                            colors.textSecondary.withValues(alpha: 0.5),
+                            BlendMode.srcIn,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          isPermissionDenied
+                              ? "Camera permission is denied"
+                              : "Unable to start camera",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (isPermissionDenied) ...[
+                          const SizedBox(height: 10),
+                          TactileWrapper(
+                            enableHaptics: true,
+                            onTap: () =>
+                                _showSettingsExplanationDialog(context),
+                            builder: (context, isActive) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? colors.heroLight
+                                    : colors.hero,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                "Open Settings",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+
+            // Scanning Overlay Animation
+            Positioned.fill(child: _ScanOverlay(accentColor: colors.hero)),
+
+            // Gallery Picker Button (Top-Left)
+            Positioned(
+              top: 10,
+              left: 10,
+              child: TactileWrapper(
+                enableHaptics: true,
+                onTap: _pickImageFromGallery,
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? Colors.black.withValues(alpha: 0.65)
+                        : Colors.black.withValues(alpha: 0.4),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.photo_library_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ),
+              ),
+            ),
+
+            // Torch / Flash Button (Top-Right)
+            Positioned(
+              top: 10,
+              right: 10,
+              child: ValueListenableBuilder<MobileScannerState>(
+                valueListenable: _scannerController,
+                builder: (context, state, child) {
+                  final isTorchOn = state.torchState == TorchState.on;
+                  return TactileWrapper(
+                    enableHaptics: true,
+                    onTap: () => _scannerController.toggleTorch(),
+                    builder: (context, isActive) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: isTorchOn
+                            ? (isActive
+                                  ? colors.heroLight
+                                  : colors.hero.withValues(alpha: 0.85))
+                            : (isActive
+                                  ? Colors.black.withValues(alpha: 0.65)
+                                  : Colors.black.withValues(alpha: 0.4)),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isTorchOn
+                            ? Icons.flash_on_rounded
+                            : Icons.flash_off_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final bool canSubmit = _enteredCode.length == 6 && !_isConnecting;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -628,7 +805,8 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
         child: Column(
           children: [
             // Top App Bar
-            Padding(
+            Container(
+              color: colors.background,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: SizedBox(
                 height: 40,
@@ -673,206 +851,51 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
               ),
             ),
 
-            // Scrollable Body
+            // Bottom-up Body
             Expanded(
               child: LayoutBuilder(
-                builder: (context, constraints) {
+                builder: (context, outerConstraints) {
+                  const double lowerStackMinHeight = 285.0;
+                  final double availableForScanner = math.max(
+                    120.0,
+                    outerConstraints.maxHeight - lowerStackMinHeight,
+                  );
+
+                  final bool isKeyboardOpen =
+                      MediaQuery.of(context).viewInsets.bottom > 0;
+
                   return SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: ConstrainedBox(
+                    physics: isKeyboardOpen
+                        ? const ClampingScrollPhysics()
+                        : const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),           child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight - 24,
+                        minHeight: outerConstraints.maxHeight - 18,
                       ),
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.end,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // 1. Live Camera Scanner Box
-Container(
-  width: double.infinity,
-  height: 250,
-  decoration: BoxDecoration(
-    color: colors.card,
-    borderRadius: BorderRadius.circular(24),
-    border: Border.all(
-      color: colors.cardLight.withValues(
-        alpha: 0.8,
-      ),
-      width: 1,
-    ),
-  ),
-  child: ClipRRect(
-    borderRadius: BorderRadius.circular(23),
-    child: Stack(
-      children: [
-        // Camera Stream
-        MobileScanner(
-          controller: _scannerController,
-          onDetect: (capture) {
-            if (_isProcessingScan) return;
-            final List<Barcode> barcodes = capture.barcodes;
-            for (final barcode in barcodes) {
-              final rawValue = barcode.rawValue;
-              if (rawValue != null && rawValue.isNotEmpty) {
-                _isProcessingScan = true;
-                HapticFeedback.mediumImpact();
-                _fillCodeFromScan(rawValue);
-                Future.delayed(
-                  const Duration(seconds: 2),
-                  () {
-                    if (mounted) _isProcessingScan = false;
-                  },
-                );
-                break;
-              }
-            }
-          },
-          errorBuilder: (context, error) {
-            debugPrint(
-              '🚨 CAMERA ERROR: ${error.errorCode} | ${error.errorDetails?.message}',
-            );
-
-            final bool isPermissionDenied =
-                error.errorCode ==
-                MobileScannerErrorCode.permissionDenied;
-
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 8.0,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SvgPicture.asset(
-                      'assets/icons/components/scan_qr.svg',
-                      width: 32,
-                      height: 32,
-                      colorFilter: ColorFilter.mode(
-                        colors.textSecondary.withOpacity(0.5),
-                        BlendMode.srcIn,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      isPermissionDenied
-                          ? "Camera permission is denied"
-                          : "Unable to start camera",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (isPermissionDenied) ...[
-                      const SizedBox(height: 10),
-                      TactileWrapper(
-                        enableHaptics: true,
-                        onTap: () => _showSettingsExplanationDialog(
-                          context,
-                        ),
-                        builder: (context, isActive) => AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? colors.heroLight
-                                : colors.hero,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            "Open Settings",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                          // 1. Dynamic Square Camera Scanner
+                          SizedBox(
+                            height: availableForScanner,
+                            child: LayoutBuilder(
+                              builder: (context, scannerBox) {
+                                final double squareSize = math.min(
+                                  scannerBox.maxWidth,
+                                  scannerBox.maxHeight,
+                                );
+                                return Center(
+                                  child: _buildSquareScanner(
+                                    context,
+                                    squareSize,
+                                  ),
+                                );
+                              },
                             ),
                           ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
 
-        // Gallery Picker Button (Top-Left)
-        Positioned(
-          top: 10,
-          left: 10,
-          child: TactileWrapper(
-            enableHaptics: true,
-            onTap: _pickImageFromGallery,
-            builder: (context, isActive) => AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: isActive
-                    ? Colors.black.withValues(alpha: 0.65)
-                    : Colors.black.withValues(alpha: 0.4),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.photo_library_rounded,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-          ),
-        ),
-
-        // Torch / Flash Button (Top-Right)
-        Positioned(
-          top: 10,
-          right: 10,
-          child: ValueListenableBuilder<MobileScannerState>(
-            valueListenable: _scannerController,
-            builder: (context, state, child) {
-              final isTorchOn = state.torchState == TorchState.on;
-              return TactileWrapper(
-                enableHaptics: true,
-                onTap: () => _scannerController.toggleTorch(),
-                builder: (context, isActive) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: isTorchOn
-                        ? (isActive
-                            ? colors.heroLight
-                            : colors.hero.withValues(alpha: 0.85))
-                        : (isActive
-                            ? Colors.black.withValues(alpha: 0.65)
-                            : Colors.black.withValues(alpha: 0.4)),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isTorchOn
-                        ? Icons.flash_on_rounded
-                        : Icons.flash_off_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    ),
-  ),
-),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 16),
 
                           // 2. OR Divider
                           Padding(
@@ -912,9 +935,9 @@ Container(
                             ),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 16),
 
-                          // 3. Centralized Manual Code Entry
+                          // 3. 6-Digit Manual Code Entry
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
@@ -928,7 +951,7 @@ Container(
                                   letterSpacing: 0.6,
                                 ),
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -960,9 +983,9 @@ Container(
                             ],
                           ),
 
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 18),
 
-                          // 4. Share Code, Timer & QR Action
+                          // 4. Share Code, QR Action, Timer & Generate Again
                           Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -977,9 +1000,7 @@ Container(
                                   letterSpacing: 0.8,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-
-                              // Row 1: Code + QR Action
+                              const SizedBox(height: 6),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -993,8 +1014,6 @@ Container(
                                     ),
                                   ),
                                   const SizedBox(width: 6),
-
-                                  // QR Button with circular background hover
                                   TactileWrapper(
                                     onTap: _showFullScreenQrDialog,
                                     builder: (context, isActive) =>
@@ -1026,9 +1045,7 @@ Container(
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-
-                              // Row 2: Expiry Countdown Text (no pill background)
+                              const SizedBox(height: 2),
                               Text(
                                 "Expires in $_formattedTime",
                                 style: TextStyle(
@@ -1037,154 +1054,47 @@ Container(
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-
-                              // Row 3: Generate Text Button (text color hover hero -> heroLight, static text)
-                              TactileWrapper(
-                                onTap: _isFetchingCode
-                                    ? null
-                                    : _generateNewCode,
-                                builder: (context, isActive) => Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 150),
-                                    style: TextStyle(
-                                      color: _isFetchingCode
-                                          ? colors.textSecondary.withValues(
-                                              alpha: 0.5,
-                                            )
-                                          : (isActive
-                                                ? colors.heroLight
-                                                : colors.hero),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    child: const Text("Generate Again"),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 8),
-
-                          /*// 5. Add Contact Button
-                          MouseRegion(
-                            cursor: canSubmit
-                                ? SystemMouseCursors.click
-                                : SystemMouseCursors.basic,
-                            onEnter: (_) =>
-                                setState(() => _isAddContactHovered = true),
-                            onExit: (_) =>
-                                setState(() => _isAddContactHovered = false),
-                            child: AnimatedContainer(
-                              height: 44,
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeInOut,
-                              decoration: BoxDecoration(
-                                color: !canSubmit
-                                    ? colors.hero.withOpacity(0.4)
-                                    : (_isAddContactHovered
-                                          ? colors.heroLight
-                                          : colors.hero),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  elevation: 0,
-                                  shadowColor: Colors.transparent,
-                                  backgroundColor: Colors.transparent,
-                                  surfaceTintColor: Colors.transparent,
-                                  overlayColor: Colors.transparent,
-                                  minimumSize: const Size(double.infinity, 44),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                onPressed: canSubmit ? _submitConnect : null,
-                                child: _isConnecting
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Text(
-                                        "Add Contact",
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          
-                          
-                          ),
-                        
-*/
-                          Padding(
-                            padding: const EdgeInsets.only(top: 14, bottom: 14),
-                            child: Center(
-                              child: SizedBox(
-                                width: 100,
-                                height: 38,
+                              const SizedBox(height: 10),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
                                 child: TactileWrapper(
-                                  enableHaptics: canSubmit,
-                                  onTap: canSubmit ? _submitConnect : null,
+                                  enableHaptics: !_isFetchingCode,
+                                  onTap: _isFetchingCode
+                                      ? null
+                                      : _generateNewCode,
                                   builder: (context, isActive) =>
                                       AnimatedContainer(
                                         duration: const Duration(
                                           milliseconds: 150,
                                         ),
-                                        curve: Curves.easeInOut,
-                                        alignment: Alignment.center,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
                                         decoration: BoxDecoration(
-                                          color: !canSubmit
-                                              ? colors.cardLight
-                                              : (isActive
-                                                    ? colors.heroLight
-                                                    : colors.hero),
+                                          color: isActive && !_isFetchingCode
+                                              ? colors.heroBackground
+                                              : colors.heroBackground
+                                                    .withValues(alpha: 0),
                                           borderRadius: BorderRadius.circular(
                                             999,
                                           ),
-                                          border: !canSubmit
-                                              ? Border.all(
-                                                  color: colors.cardLight,
-                                                  width: 1.0,
-                                                )
-                                              : null,
                                         ),
-                                        child: _isConnecting
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      color: Colors.white,
-                                                    ),
-                                              )
-                                            : Text(
-                                                "Save",
-                                                style: TextStyle(
-                                                  color: !canSubmit
-                                                      ? colors.textPrimary
-                                                      : Colors.white,
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
+                                        child: Text(
+                                          "Generate Again",
+                                          style: TextStyle(
+                                            color: _isFetchingCode
+                                                ? colors.textSecondary
+                                                      .withValues(alpha: 0.5)
+                                                : colors.hero,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
@@ -1194,6 +1104,137 @@ Container(
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+}
+
+class _ScanOverlay extends StatefulWidget {
+  const _ScanOverlay({required this.accentColor});
+
+  final Color accentColor;
+
+  @override
+  State<_ScanOverlay> createState() => _ScanOverlayState();
+}
+
+class _ScanOverlayState extends State<_ScanOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _position;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+
+    _position = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double boxHeight = constraints.maxHeight;
+          const double inset = 22.0;
+          const double cornerSize = 20.0;
+          const double cornerStroke = 3.0;
+
+          return Stack(
+            children: [
+              AnimatedBuilder(
+                animation: _position,
+                builder: (context, child) {
+                  final double travelHeight = (boxHeight - inset * 2 - 4).clamp(
+                    0.0,
+                    boxHeight,
+                  );
+                  final double topOffset =
+                      inset + (_position.value * travelHeight);
+
+                  return Positioned(
+                    top: topOffset,
+                    left: inset + 6,
+                    right: inset + 6,
+                    child: Container(
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        gradient: LinearGradient(
+                          colors: [
+                            widget.accentColor.withValues(alpha: 0.0),
+                            widget.accentColor,
+                            widget.accentColor.withValues(alpha: 0.0),
+                          ],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: widget.accentColor.withValues(alpha: 0.55),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CornerBracket extends StatelessWidget {
+  const _CornerBracket({
+    required this.size,
+    required this.strokeWidth,
+    required this.color,
+    required this.top,
+    required this.left,
+  });
+
+  final double size;
+  final double strokeWidth;
+  final Color color;
+  final bool top;
+  final bool left;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: top
+                ? BorderSide(color: color, width: strokeWidth)
+                : BorderSide.none,
+            bottom: !top
+                ? BorderSide(color: color, width: strokeWidth)
+                : BorderSide.none,
+            left: left
+                ? BorderSide(color: color, width: strokeWidth)
+                : BorderSide.none,
+            right: !left
+                ? BorderSide(color: color, width: strokeWidth)
+                : BorderSide.none,
+          ),
         ),
       ),
     );

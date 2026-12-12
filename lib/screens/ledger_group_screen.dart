@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:expilio_v2/models/group_member_model.dart';
 import 'package:expilio_v2/screens/edit_group_screen.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +14,7 @@ import '../models/group.dart';
 import '../models/shared_transaction.dart';
 import '../services/ledger_service.dart';
 import '../services/preference_service.dart';
+import '../services/sync_service.dart';
 import '../widgets/app_alert_dialog.dart';
 import 'add_edit_split_expense_screen.dart';
 
@@ -61,6 +64,9 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   final FocusNode _inputFocusNode = FocusNode();
   final LedgerService _ledgerService = LedgerService();
 
+  int? _currentUserAvatarId;
+  Map<String, int?> _memberAvatarIds = {};
+
 
 
   // --- Add these lines ---
@@ -106,11 +112,19 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   List<GroupMemberBalance> _memberBalances = [];
   double _netPositionBase = 0.0; // In USD anchor
 
+  void _handleDataChanged() {
+    if (!mounted) return;
+    unawaited(_loadGroupData().then((_) {
+      if (mounted) setState(() {});
+    }));
+  }
+
   @override
   void initState() {
     super.initState();
     _currentGroupTitle = widget.groupTitle;
     _currentBadgeIndex = widget.badgeEmojiIndex;
+    SyncService.onDataChanged.addListener(_handleDataChanged);
     _initData();
   }
 
@@ -179,6 +193,24 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       widget.groupId,
     );
     _members = members;
+
+    _currentUserAvatarId = session?['avatar_id'] as int?;
+    final contacts = await _ledgerService.getContacts();
+    final contactAvatarMap = {
+      for (final c in contacts) c.userId: c.avatarId,
+    };
+
+    final Map<String, int?> avatarMap = {};
+    for (final m in members) {
+      final isSelf =
+          m.userId == _currentUserId ||
+          m.displayName.trim().toLowerCase() ==
+              _currentUserName.trim().toLowerCase();
+      avatarMap[m.userId] = isSelf
+          ? _currentUserAvatarId
+          : contactAvatarMap[m.userId];
+    }
+    _memberAvatarIds = avatarMap;
 
     // 2. Build filter tabs
     final tabs = ["All", "Balances"];
@@ -305,6 +337,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   @override
   void dispose() {
+    SyncService.onDataChanged.removeListener(_handleDataChanged);
     _inputController.dispose();
     _inputFocusNode.dispose();
     super.dispose();
@@ -384,7 +417,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 tabName,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.normal,
                   color: isSelected ? Colors.white : colors.textPrimary,
                 ),
               ),
@@ -398,184 +431,103 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   Widget _buildBalanceBreakdown() {
     final colors = context.colors;
 
-    return Column(
-      children: [
-        ListView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          itemCount: _memberBalances.length,
-          itemBuilder: (context, index) {
-            final member = _memberBalances[index];
-            final convertedBalance = _convertBase(member.baseBalance);
-            final isPositive = convertedBalance > 0.009;
-            final isZero = convertedBalance.abs() <= 0.009;
+    return _buildCardContainer(
+      List.generate(_memberBalances.length * 2 - 1, (index) {
+        if (index.isOdd) return _buildDivider();
 
-            // Check if current logged-in user is this member
-            final isSelf =
-                member.userId == _currentUserId ||
-                member.name.toLowerCase().contains("(you)");
+        final member = _memberBalances[index ~/ 2];
+        final convertedBalance = _convertBase(member.baseBalance);
+        final isPositive = convertedBalance > 0.009;
+        final isZero = convertedBalance.abs() <= 0.009;
 
-            final absAmountStr =
-                "$_activeCurrencySymbol${convertedBalance.abs().toStringAsFixed(2)}";
+        // Check if current logged-in user is this member
+        final isSelf =
+            member.userId == _currentUserId ||
+            member.name.toLowerCase().contains("(you)");
 
-            void triggerMemberSettlement() {
-              final payerId = isPositive ? _currentUserId : member.userId;
-              final payerName = isPositive ? _currentUserName : member.name;
-              final recipientId = isPositive ? member.userId : _currentUserId;
-              final recipientName = isPositive ? member.name : _currentUserName;
+        final absAmountStr =
+            "$_activeCurrencySymbol${convertedBalance.abs().toStringAsFixed(2)}";
 
-              _showSettlementSheet(
-                context: context,
-                title: "Settle Member Balance",
-                description:
-                    "Record a direct settlement between $payerName and $recipientName in $_currentGroupTitle.",
-                items: [
-                  SettlementTransferItem(
-                    from: payerName,
-                    to: recipientName,
-                    amount: absAmountStr,
-                  ),
-                ],
-                canSettle: true,
-                onConfirmSettlement: () async {
-                  try {
-                    await _ledgerService.recordSettlement(
-                      groupId: widget.groupId,
-                      payerId: payerId,
-                      payerName: payerName,
-                      recipientId: recipientId,
-                      amount: convertedBalance.abs(),
-                      currency: _activeCurrencyCode,
-                      exchangeRate: _activeCurrencyRate,
-                    );
+        final cleanMemberName = member.name
+            .replaceAll(RegExp(r'\s*\(You\)', caseSensitive: false), '')
+            .trim();
 
-                    HapticFeedback.selectionClick();
-                    if (mounted) {
-                      await _initData();
-                    }
-                  } catch (e) {
-                    debugPrint("Error settling group balance: $e");
-                  }
-                },
-              );
-            }
+        final memberAvatarId =
+            _memberAvatarIds[member.userId] ??
+            (isSelf ? _currentUserAvatarId : null);
 
-            final canSettleMember = !isZero && !isSelf;
-
-            return TactileWrapper(
-              enableHaptics: canSettleMember,
-              onTap: canSettleMember ? triggerMemberSettlement : null,
-              builder: (context, isActive) => AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? colors.cardLight.withValues(alpha: 0.5)
-                      : colors.cardLight.withValues(alpha: 0.0),
-                  borderRadius: BorderRadius.circular(16),
-                ),
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 14,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // Member avatar & name
+              Expanded(
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Member avatar & name
-                    Row(
-                      children: [
-                        AppAvatar(
-                          avatarIndex: null,
-                          fallbackName: member.name,
-                          size: 36,
+                    Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: colors.cardLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: AppAvatar(
+                          avatarIndex: memberAvatarId,
+                          fallbackName: cleanMemberName,
+                          size: 28,
                           isGroup: false,
                         ),
-                        const SizedBox(width: 12),
-                        Text(
-                          member.name,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-
-                    // Balance value, status label, and settle button
-                    Row(
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              isZero
-                                  ? "$_activeCurrencySymbol 0.00"
-                                  : "${isPositive ? '+' : '-'}$absAmountStr",
-                              style: TextStyle(
-                                color: isZero
-                                    ? colors.textSecondary
-                                    : (isPositive
-                                          ? colors.income
-                                          : colors.expense),
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isZero
-                                  ? "Settled"
-                                  : (isPositive ? "gets back" : "owes"),
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        member.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
                         ),
-
-                        // Settle icon button for unsettled non-self members
-                        if (canSettleMember) ...[
-                          const SizedBox(width: 10),
-                          TactileWrapper(
-                            enableHaptics: true,
-                            onTap: triggerMemberSettlement,
-                            builder: (context, isBtnActive) =>
-                                AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: isBtnActive
-                                    ? colors.cardLight
-                                    : colors.cardLight.withValues(alpha: 0.6),
-                                shape: BoxShape.circle,
-                              ),
-                              child: SvgPicture.asset(
-                                'assets/icons/components/settle.svg',
-                                width: 14,
-                                height: 14,
-                                colorFilter: ColorFilter.mode(
-                                  colors.textPrimary,
-                                  BlendMode.srcIn,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
-      ],
+
+              const SizedBox(width: 8),
+
+              // Balance value
+              Text(
+                isZero
+                    ? "$_activeCurrencySymbol 0.00"
+                    : "${isPositive ? '+' : '-'}$absAmountStr",
+                style: TextStyle(
+                  color: isZero
+                      ? colors.textSecondary
+                      : (isPositive
+                            ? colors.income
+                            : colors.expense),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
     );
   }
-
   Widget _buildGroupNetBanner() {
     final colors = context.colors;
     final convertedNet = _convertBase(_netPositionBase);
@@ -589,92 +541,97 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     final absBalanceStr =
         "$_activeCurrencySymbol${convertedNet.abs().toStringAsFixed(2)}";
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(999), // Clean pill shape
-        border: Border.all(
-          color: colors.cardLight.withValues(alpha: 0.8),
-          width: 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          RichText(
-            overflow: TextOverflow.ellipsis,
-            text: TextSpan(
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              children: [
-                TextSpan(text: isOwed ? "You get back " : "You owe "),
-                TextSpan(
-                  text: absBalanceStr,
-                  style: TextStyle(
-                    color: isOwed ? colors.income : colors.expense,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+    Future<void> openSettlementDialog() async {
+      final confirmed = await AppAlertDialog.show(
+        context,
+        title: "Settle My Share?",
+        message:
+            "This will record settlement payments between you and relevant group members to bring your personal balance in $_currentGroupTitle to zero.",
+        confirmText: "Settle My Share",
+        cancelText: "Cancel",
+        isDestructive: false,
+      );
+
+      if (confirmed != true || !mounted) return;
+
+      try {
+        final count = await _ledgerService.settleUserGroupShare(
+          groupId: widget.groupId,
+          currentUserId: _currentUserId,
+          currentUserName: _currentUserName,
+          currency: _activeCurrencyCode,
+          exchangeRate: _activeCurrencyRate,
+        );
+
+        if (!mounted) return;
+
+        if (count > 0) {
+          HapticFeedback.selectionClick();
+          context.showSnackBar(
+            "Your group balance is now settled!",
+            type: SnackBarType.success,
+          );
+          await _initData();
+        } else {
+          context.showSnackBar(
+            "Your balance in this group is already settled.",
+            type: SnackBarType.info,
+          );
+        }
+      } catch (e) {
+        debugPrint("Error settling group share: $e");
+        if (mounted) {
+          context.showSnackBar(
+            "Failed to settle group balance: $e",
+            type: SnackBarType.error,
+          );
+        }
+      }
+    }
+
+    return TactileWrapper(
+      enableHaptics: true,
+      onTap: openSettlementDialog,
+      builder: (context, isActive) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.only(left: 14, right: 6, top: 6, bottom: 6),
+        decoration: BoxDecoration(
+          color: isActive ? colors.secondaryLight : colors.card,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: isActive
+                ? colors.secondaryLight
+                : colors.cardLight.withValues(alpha: 0.8),
+            width: 1.0,
           ),
-          const SizedBox(width: 6),
-          TactileWrapper(
-            enableHaptics: true,
-            onTap: () {
-              final breakdown = _calculateMySettlementBreakdown();
-
-              _showSettlementSheet(
-                context: context,
-                title: "Settle Group Balance",
-                description: isOwed
-                    ? "Record receipt of $absBalanceStr from group members."
-                    : "Record payments totaling $absBalanceStr to settle your share in $_currentGroupTitle.",
-                items: breakdown,
-                canSettle: true,
-                onConfirmSettlement: () async {
-                  try {
-                    final count = await _ledgerService.settleUserGroupShare(
-                      groupId: widget.groupId,
-                      currentUserId: _currentUserId,
-                      currentUserName: _currentUserName,
-                      currency: _activeCurrencyCode,
-                      exchangeRate: _activeCurrencyRate,
-                    );
-
-                    HapticFeedback.selectionClick();
-                    if (mounted) {
-                      if (count > 0) {
-                        context.showSnackBar(
-                          "Your group balance is now settled!",
-                          type: SnackBarType.success,
-                        );
-                      }
-                      await _initData();
-                    }
-                  } catch (e) {
-                    debugPrint("Error settling group share: $e");
-                    if (mounted) {
-                      context.showSnackBar(
-                        "Failed to settle group balance: $e",
-                        type: SnackBarType.error,
-                      );
-                    }
-                  }
-                },
-              );
-            },
-            builder: (context, isActive) => AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RichText(
+              overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+                children: [
+                  TextSpan(text: isOwed ? "You get back " : "You owe "),
+                  TextSpan(
+                    text: absBalanceStr,
+                    style: TextStyle(
+                      color: isOwed ? colors.income : colors.expense,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: isActive
-                    ? colors.cardLight
-                    : colors.cardLight.withValues(alpha: 0),
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
               ),
               child: SvgPicture.asset(
@@ -687,12 +644,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
+  
+  
   Widget _buildFloatingActionButton() {
     final colors = context.colors;
 
@@ -807,7 +765,7 @@ Widget _buildFloatingInputDock() {
 
   Widget _buildCardContainer(List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         color: context.colors.card,
         borderRadius: BorderRadius.circular(20),
@@ -829,8 +787,8 @@ Widget _buildFloatingInputDock() {
       height: 1,
       thickness: 1,
       color: context.colors.cardLight.withValues(alpha: 0.6),
-      indent: 16,
-      endIndent: 16,
+      indent: 12,
+      endIndent: 12,
     );
   }
 
@@ -982,7 +940,7 @@ Widget _buildFloatingInputDock() {
   
   }
 
-  List<SettlementTransferItem> _calculateMySettlementBreakdown() {
+  /*List<SettlementTransferItem> _calculateMySettlementBreakdown() {
     final convertedNet = _convertBase(_netPositionBase);
     if (convertedNet.abs() <= 0.009) return [];
 
@@ -1064,6 +1022,7 @@ Widget _buildFloatingInputDock() {
     return results;
   }
 
+*/
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -1153,7 +1112,7 @@ Widget _buildFloatingInputDock() {
                                     style: TextStyle(
                                       color: colors.textPrimary,
                                       fontSize: 16,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),
@@ -1220,7 +1179,7 @@ Widget _buildFloatingInputDock() {
                         Positioned.fill(
                           child: isBalancesTab
                               ? SingleChildScrollView(
-                                  physics: const BouncingScrollPhysics(),
+                                  physics: const ClampingScrollPhysics(),
                                   padding: EdgeInsets.only(
                                     top: 8,
                                     bottom: bottomScrollClearance,
@@ -1237,7 +1196,7 @@ Widget _buildFloatingInputDock() {
                                         ),
                                       )
                                     : ListView.builder(
-                                        physics: const BouncingScrollPhysics(),
+                                        physics: const ClampingScrollPhysics(),
                                         padding: EdgeInsets.only(
                                           top: 8,
                                           bottom: bottomScrollClearance,

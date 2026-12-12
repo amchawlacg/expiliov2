@@ -158,7 +158,7 @@ class _SharedTransactionTileState extends State<SharedTransactionTile> {
                                   style: TextStyle(
                                     color: primaryTextColor,
                                     fontSize: isDifferentCurrency ? 23 : 26,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 if (isDifferentCurrency) ...[
@@ -179,31 +179,28 @@ class _SharedTransactionTileState extends State<SharedTransactionTile> {
                           ),
                         ),
 
-                        // Top-right SVG icon
+                        // Top-right SVG icon (hidden until card is hovered/active)
                         Positioned(
                           top: 8,
                           right: 8,
-                          child: TactileWrapper(
-                            onTap: widget.onInfoTap ?? widget.onTap,
-                            builder: (context, isInfoActive) => AnimatedOpacity(
-                              opacity: (isActive || isInfoActive) ? 1.0 : 0.45,
-                              duration: const Duration(milliseconds: 150),
-                              child: AnimatedContainer(
+                          child: IgnorePointer(
+                            ignoring: !isActive,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: widget.onInfoTap ?? widget.onTap,
+                              child: AnimatedOpacity(
+                                opacity: isActive ? 1.0 : 0.0,
                                 duration: const Duration(milliseconds: 150),
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: isInfoActive
-                                      ? colors.cardLight.withValues(alpha: 0.7)
-                                      : Colors.transparent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: SvgPicture.asset(
-                                  'assets/icons/components/info.svg',
-                                  width: 18,
-                                  height: 18,
-                                  colorFilter: ColorFilter.mode(
-                                    secondaryTextColor,
-                                    BlendMode.srcIn,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: SvgPicture.asset(
+                                    'assets/icons/components/info.svg',
+                                    width: 18,
+                                    height: 18,
+                                    colorFilter: ColorFilter.mode(
+                                      secondaryTextColor,
+                                      BlendMode.srcIn,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -239,7 +236,7 @@ class _SharedTransactionTileState extends State<SharedTransactionTile> {
                         style: TextStyle(
                           color: primaryTextColor,
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -262,10 +259,14 @@ class _SharedTransactionTileState extends State<SharedTransactionTile> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.calendar_today,
-                                size: 12,
-                                color: secondaryTextColor,
+                              SvgPicture.asset(
+                                'assets/icons/calendar.svg',
+                                width: 12,
+                                height: 12,
+                                colorFilter: ColorFilter.mode(
+                                  secondaryTextColor,
+                                  BlendMode.srcIn,
+                                ),
                               ),
                               const SizedBox(width: 4),
                               Text(

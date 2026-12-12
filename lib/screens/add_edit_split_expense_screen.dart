@@ -8,8 +8,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/avatar_constants.dart';
 import '../constants/currency_constants.dart';
 import '../models/attachment.dart';
+import '../models/contact.dart';
 import '../services/attachment_service.dart';
 import '../services/preference_service.dart';
 import '../database/database_helper.dart';
@@ -26,15 +28,21 @@ import '../services/sync_service.dart';
 
 import '../models/group.dart';
 import '../widgets/tactile_wrapper.dart';
+import 'package:expilio_v2/widgets/date_wheel_picker_sheet.dart';
+import '../widgets/custom_exchange_rate_dialog.dart';
+
+import 'dart:async';
 
 class SplitParticipant {
   final String id;
   final String name;
+  final int? avatarId;
   double customValue; // Represents percentage or exact currency amount
 
   SplitParticipant({
     required this.id,
     required this.name,
+    this.avatarId,
     this.customValue = 0.0,
   });
 }
@@ -88,6 +96,9 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
   final AttachmentService attachmentService = AttachmentService();
   final LedgerService _ledgerService = LedgerService();
 
+  final exchangeRateController = TextEditingController(text: "1.0");
+  double exchangeRate = 1.0;
+
   @override
   void initState() {
     super.initState();
@@ -135,6 +146,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     }
 
     _loadBaseCurrency();
+    _loadParticipantAvatars();
 
     // 1. Check if editing an existing expense from database
     if (widget.expenseId != null) {
@@ -146,6 +158,53 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     }
   }
 
+  Future<void> _loadParticipantAvatars() async {
+    try {
+      final session = await DatabaseHelper.instance.getActiveUserSession();
+      final authUser = FirebaseAuth.instance.currentUser;
+      final currentUserId =
+          authUser?.uid ?? session?['id'] as String? ?? 'local_user';
+      final currentUserName =
+          authUser?.displayName ?? session?['display_name'] as String? ?? 'You';
+      final currentUserAvatarId = session?['avatar_id'] as int?;
+
+      final contacts = await _ledgerService.getContacts();
+      if (!mounted) return;
+
+      setState(() {
+        participants = participants.map((p) {
+          final lowerName = p.name.trim().toLowerCase();
+          final isSelf =
+              (p.id.isNotEmpty && p.id == currentUserId) ||
+              lowerName == 'you' ||
+              lowerName == currentUserName.trim().toLowerCase();
+
+          final resolvedAvatarId = isSelf
+              ? currentUserAvatarId
+              : contacts
+                    .cast<ContactModel?>()
+                    .firstWhere(
+                      (c) =>
+                          c?.userId == p.id ||
+                          c?.id == p.id ||
+                          c?.displayName.trim().toLowerCase() == lowerName,
+                      orElse: () => null,
+                    )
+                    ?.avatarId;
+
+          return SplitParticipant(
+            id: p.id,
+            name: p.name,
+            avatarId: resolvedAvatarId,
+            customValue: p.customValue,
+          );
+        }).toList();
+      });
+    } catch (e) {
+      debugPrint("Error loading participant avatars: $e");
+    }
+  }
+
   @override
   void dispose() {
     amountController.dispose();
@@ -154,6 +213,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     for (var c in _participantControllers.values) {
       c.dispose();
     }
+    exchangeRateController.dispose();
     super.dispose();
   }
 
@@ -168,6 +228,8 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     titleController.text = draft.title;
     selectedDate = draft.date;
     selectedCurrency = draft.currency;
+    exchangeRate = draft.exchangeRate;
+    exchangeRateController.text = draft.exchangeRate.toString();
     if (draft.paidByName.isNotEmpty) {
       paidBy = draft.paidByName;
     }
@@ -197,16 +259,53 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     }
   }
 
-  Future<void> _loadBaseCurrency() async {
-    final raw = await PreferencesService.getBaseCurrency();
-    final code = raw.split(' ').first.trim();
-    if (!mounted) return;
+  Future<double> _fetchRateForCurrency(String code) async {
+  final db = await DatabaseHelper.instance.database;
+  final currencyData = await db.query(
+    'currencies',
+    where: 'code = ?',
+    whereArgs: [code],
+    limit: 1,
+  );
 
+  return currencyData.isNotEmpty
+      ? (currencyData.first['rate_to_base'] as num).toDouble()
+      : CurrencyConstants.getDefaultExchangeRate(code);
+}
+
+Future<void> _onCurrencyChanged(String newCurrency) async {
+  setState(() {
+    selectedCurrency = newCurrency;
+  });
+
+  final rate = await _fetchRateForCurrency(newCurrency);
+
+  if (mounted) {
     setState(() {
-      baseCurrencyCode = code.isEmpty ? "USD" : code;
-      selectedCurrency = baseCurrencyCode;
+      exchangeRate = rate;
+      exchangeRateController.text = rate.toString();
     });
   }
+}
+
+  Future<void> _loadBaseCurrency() async {
+  final raw = await PreferencesService.getBaseCurrency();
+  final code = raw.split(' ').first.trim();
+  if (!mounted) return;
+
+  final resolvedCode = code.isEmpty ? "USD" : code;
+  final rate = await _fetchRateForCurrency(resolvedCode);
+  if (!mounted) return;
+
+  setState(() {
+    baseCurrencyCode = resolvedCode;
+    if (widget.expenseId == null && widget.draftTransaction == null) {
+      selectedCurrency = resolvedCode;
+      exchangeRate = rate;
+      exchangeRateController.text = rate.toString();
+    }
+  });
+}
 
   double get _totalEnteredAmount =>
       double.tryParse(amountController.text.trim()) ?? 0.0;
@@ -407,42 +506,33 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                   });
                                   _recalculateAutoDistribution();
                                 },
-                                builder: (context, isActive) =>
-                                    AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      curve: Curves.easeInOut,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? (isActive
-                                                  ? Colors.white.withValues(
-                                                      alpha: 0.14,
-                                                    )
-                                                  : Colors.transparent)
-                                            : (isActive
-                                                  ? colors.cardLight
-                                                  : colors.card),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(
-                                          milliseconds: 150,
-                                        ),
-                                        curve: Curves.easeInOut,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                          color: isSelected
-                                              ? Colors.white
-                                              : colors.textPrimary,
-                                        ),
-                                        child: Text(labels[idx]),
-                                      ),
+                                builder: (context, isActive) => Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? (isActive
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.14,
+                                                )
+                                              : Colors.transparent)
+                                        : (isActive
+                                              ? colors.cardLight.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : Colors.transparent),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    labels[idx],
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : colors.textPrimary,
                                     ),
+                                  ),
+                                ),
                               ),
                             );
                           }).toList(),
@@ -468,10 +558,16 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     final equalShare = count > 0 ? (total / count) : 0.0;
     final currencySymbol = CurrencyConstants.getSymbol(selectedCurrency);
 
-    final itemTextStyle = TextStyle(
+    final nameTextStyle = TextStyle(
       fontSize: 14,
       fontWeight: FontWeight.normal,
       color: colors.textPrimary,
+    );
+
+    final amountTextStyle = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      color: colors.textSecondary,
     );
 
     return _buildCardContainer(
@@ -493,24 +589,26 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colors.cardLight,
                   shape: BoxShape.circle,
                 ),
-                alignment: Alignment.center,
-                child: Text(
-                  p.name.isNotEmpty ? p.name[0].toUpperCase() : '?',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: AppAvatar(
+                    avatarIndex: p.avatarId,
+                    fallbackName: p.name,
+                    size: 28,
+                    isGroup: false,
                   ),
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(child: Text(p.name, style: itemTextStyle)),
+              Expanded(child: Text(p.name, style: nameTextStyle)),
               Align(
                 alignment: Alignment.centerRight,
                 child: Row(
@@ -519,7 +617,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     if (!isPercentageMode)
-                      Text(currencySymbol, style: itemTextStyle),
+                      Text(currencySymbol, style: amountTextStyle),
                     ConstrainedBox(
                       constraints: const BoxConstraints(
                         minWidth: 15,
@@ -551,7 +649,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                           textAlign: TextAlign.right,
                           cursorHeight: 14,
                           cursorColor: colors.hero,
-                          style: itemTextStyle,
+                          style: amountTextStyle,
                           decoration: const InputDecoration(
                             isCollapsed: true,
                             border: InputBorder.none,
@@ -560,7 +658,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         ),
                       ),
                     ),
-                    if (isPercentageMode) Text("%", style: itemTextStyle),
+                    if (isPercentageMode) Text("%", style: amountTextStyle),
                   ],
                 ),
               ),
@@ -702,11 +800,11 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   ConstrainedBox(
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.of(sheetContext).size.height * 0.45,
@@ -730,7 +828,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                           borderRadius: BorderRadius.circular(10),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              vertical: 8,
+                              vertical: 6,
                               horizontal: 4,
                             ),
                             child: Row(
@@ -741,9 +839,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                   style: TextStyle(
                                     fontSize: 14,
                                     color: colors.textPrimary,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 if (isSelected)
@@ -770,16 +866,18 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
   }
   
   Future<void> _selectDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: selectedDate,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() => selectedDate = picked);
-    }
-  }
+  await showDateWheelPicker(
+    context,
+    initialDate: selectedDate,
+    firstYear: 2000,
+    lastYear: 2100,
+    onDateChanged: (picked) {
+      if (mounted) {
+        setState(() => selectedDate = picked);
+      }
+    },
+  );
+}
 
   Future<void> _loadExistingExpense() async {
     try {
@@ -798,6 +896,8 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
         selectedDate = tx.date;
         paidBy = tx.paidByName;
         selectedCurrency = tx.currency; // ✅ Restore the transaction's currency
+        exchangeRate = tx.exchangeRate;
+        exchangeRateController.text = tx.exchangeRate.toString();
 
         final mode = tx.splitType.toLowerCase();
         if (mode == 'exact' || mode == 'amount') {
@@ -871,19 +971,12 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
     }
 
     // 2. Resolve currency exchange rate matching your transaction screen
-    final db = await DatabaseHelper.instance.database;
-    final currencyData = await db.query(
-      'currencies',
-      where: 'code = ?',
-      whereArgs: [selectedCurrency],
-      limit: 1,
-    );
+    final double dbRate = await _fetchRateForCurrency(selectedCurrency);
+    final customRate = double.tryParse(exchangeRateController.text.trim());
+    final double effectiveRate = (selectedCurrency == "USD")
+        ? 1.0
+        : ((customRate != null && customRate > 0) ? customRate : dbRate);
 
-    final double dbRate = currencyData.isNotEmpty
-        ? (currencyData.first['rate_to_base'] as num).toDouble()
-        : CurrencyConstants.getDefaultExchangeRate(selectedCurrency);
-
-    final double effectiveRate = (selectedCurrency == "USD") ? 1.0 : dbRate;
     final double calculatedBase = parsedAmount * effectiveRate;
     final double finalBaseAmount = calculatedBase > 0
         ? calculatedBase
@@ -1106,11 +1199,12 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                 isDestructive: true,
                               );
                               if (confirmed == true && mounted) {
-                                try {
-                                  await _ledgerService.deleteSharedTransaction(
-                                    widget.expenseId!,
-                                  );
-                                  HapticFeedback.lightImpact();
+                                  try {
+                                    await _ledgerService.deleteSharedTransaction(
+                                      widget.expenseId!,
+                                    );
+                                    unawaited(SyncService().processSyncQueue());
+                                    HapticFeedback.lightImpact();
                                   if (mounted) {
                                     Navigator.pop(context, true);
                                   }
@@ -1167,8 +1261,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                               onTap: () {
                                 _showPicker(
                                   CurrencyConstants.supportedCurrencies,
-                                  (val) =>
-                                      setState(() => selectedCurrency = val),
+                                  (val) async => await _onCurrencyChanged(val),
                                   currentSelected: selectedCurrency,
                                   title: "Currency",
                                 );
@@ -1260,6 +1353,32 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         "${selectedDate.day}/${selectedDate.month}/${selectedDate.year}",
                     onTap: _selectDate,
                   ),
+                  if (selectedCurrency != baseCurrencyCode) ...[
+                    _buildDivider(),
+                    TransactionOptionTile(
+                      svgAssetPath: 'assets/icons/addtransaction/exchange.svg',
+                      title:
+                          "Exchange Rate (1 $selectedCurrency = $baseCurrencyCode)",
+                      value: exchangeRateController.text,
+                      onTap: () async {
+                        final updatedRate =
+                            await CustomExchangeRateDialog.show(
+                              context,
+                              initialRate: exchangeRateController.text,
+                              sourceCurrency: selectedCurrency,
+                              baseCurrency: baseCurrencyCode,
+                            );
+
+                        if (updatedRate != null && mounted) {
+                          setState(() {
+                            exchangeRateController.text = updatedRate;
+                            exchangeRate =
+                                double.tryParse(updatedRate) ?? exchangeRate;
+                          });
+                        }
+                      },
+                    ),
+                  ],
                   _buildDivider(),
                   TransactionOptionTile(
                     svgAssetPath: 'assets/icons/addtransaction/invoice.svg',
@@ -1301,8 +1420,9 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         : Text(
                             "Add",
                             style: TextStyle(
-                              color: colors.textPrimary,
+                              color: colors.textSecondary,
                               fontSize: 14,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                     onTap: () {
@@ -1346,8 +1466,8 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                                   : "By Percentage"),
                         style: TextStyle(
                           color: colors.hero,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],

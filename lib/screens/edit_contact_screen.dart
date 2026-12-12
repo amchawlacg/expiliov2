@@ -756,7 +756,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
                                 style: TextStyle(
                                   color: colors.textPrimary,
                                   fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w500,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: "Contact Name",
@@ -765,7 +765,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
                                       alpha: 0.5,
                                     ),
                                     fontSize: 18,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                   border: InputBorder.none,
                                   isDense: true,
@@ -847,15 +847,15 @@ class _EditContactScreenState extends State<EditContactScreen> {
                 // 2. Settlement Section
                 _buildSettlementSection(),
 
-                // 3. Action Save Pill Button (120x38 centered)
+                // 3. Action Save Pill Button (100x38 centered)
                 Padding(
                   padding: const EdgeInsets.only(top: 24, bottom: 20),
                   child: Center(
                     child: SizedBox(
-                      width: 120,
+                      width: 100,
                       height: 38,
                       child: TactileWrapper(
-                        enableHaptics: true,
+                        enableHaptics: canSubmit && !_isSaving,
                         onTap: canSubmit && !_isSaving ? _saveContact : null,
                         builder: (context, isActive) => AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
@@ -863,23 +863,31 @@ class _EditContactScreenState extends State<EditContactScreen> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: !canSubmit || _isSaving
-                                ? colors.hero.withValues(alpha: 0.4)
+                                ? colors.cardLight
                                 : (isActive ? colors.heroLight : colors.hero),
                             borderRadius: BorderRadius.circular(999),
+                            border: !canSubmit || _isSaving
+                                ? Border.all(
+                                    color: colors.cardLight,
+                                    width: 1.0,
+                                  )
+                                : null,
                           ),
                           child: _isSaving
                               ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
+                                  width: 16,
+                                  height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text(
+                              : Text(
                                   "Save",
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: !canSubmit || _isSaving
+                                        ? colors.textPrimary
+                                        : Colors.white,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),

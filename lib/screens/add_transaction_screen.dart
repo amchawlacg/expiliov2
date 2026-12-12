@@ -589,7 +589,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         backgroundColor: colors.background,
         body: SafeArea(
           child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
+            physics: const ClampingScrollPhysics(),
             padding: const EdgeInsets.only(top: 14, bottom: 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -895,7 +895,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                         : Text(
                             "Add",
                             style: TextStyle(
-                              color: colors.textPrimary,
+                              color: colors.textSecondary,
                               fontSize: 14,
                               //fontWeight: FontWeight.w500,
                             ),
@@ -1022,9 +1022,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                                 onTap: () {
                                   setState(() => transactionType = type);
                                 },
-                                builder: (context, isActive) => AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  curve: Curves.easeInOut,
+                                builder: (context, isActive) => Container(
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: isSelected
@@ -1034,22 +1032,20 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                                                 )
                                               : Colors.transparent)
                                         : (isActive
-                                              ? colors.cardLight
-                                              : colors.card),
+                                              ? colors.cardLight.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : Colors.transparent),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 150),
-                                    curve: Curves.easeInOut,
+                                  child: Text(
+                                    "${type[0].toUpperCase()}${type.substring(1)}",
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w500,
                                       color: isSelected
                                           ? Colors.white
                                           : colors.textPrimary,
-                                    ),
-                                    child: Text(
-                                      "${type[0].toUpperCase()}${type.substring(1)}",
                                     ),
                                   ),
                                 ),

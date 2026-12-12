@@ -49,7 +49,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<MessageModel> messages = [];
   bool isSending = false;
-  
+
   // Tracks message indices that have been manually expanded
   final Set<int> _expandedIndices = {};
   bool _showStarterPrompts = false;
@@ -115,7 +115,7 @@ class _ChatScreenState extends State<ChatScreen> {
     sendMessage(overrideText: prompt);
   }
 
-Widget _buildPromptPill(String prompt, {bool isInline = false}) {
+  Widget _buildPromptPill(String prompt, {bool isInline = false}) {
     final isClear = prompt == "Clear chat";
     final borderColor = isClear
         ? context.colors.redLight
@@ -132,10 +132,7 @@ Widget _buildPromptPill(String prompt, {bool isInline = false}) {
           decoration: BoxDecoration(
             color: isActive ? borderColor : context.colors.card,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: borderColor,
-              width: 1,
-            ),
+            border: Border.all(color: borderColor, width: 1),
           ),
           child: Row(
             children: [
@@ -146,9 +143,7 @@ Widget _buildPromptPill(String prompt, {bool isInline = false}) {
                 width: 15,
                 height: 15,
                 colorFilter: ColorFilter.mode(
-                  isClear
-                      ? context.colors.red
-                      : context.colors.textSecondary,
+                  isClear ? context.colors.red : context.colors.textSecondary,
                   BlendMode.srcIn,
                 ),
               ),
@@ -266,7 +261,7 @@ Widget _buildPromptPill(String prompt, {bool isInline = false}) {
     }
   }
 
-Future<void> sendMessage({
+  Future<void> sendMessage({
     MessageModel? retryMessage,
     String? overrideText,
     AttachmentModel? attachment,
@@ -397,10 +392,7 @@ Future<void> sendMessage({
         if (retryMessage == null) {
           messageController.text = text;
         }
-        context.showSnackBar(
-          e.message,
-          type: SnackBarType.error,
-        );
+        context.showSnackBar(e.message, type: SnackBarType.error);
       }
     } catch (e) {
       debugPrint("Error sending message: $e");
@@ -428,6 +420,7 @@ Future<void> sendMessage({
                   messages.isEmpty
                       ? Center(
                           child: SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
                             padding: const EdgeInsets.only(
                               left: 12,
                               right: 12,
@@ -628,6 +621,7 @@ Future<void> sendMessage({
                           blendMode: BlendMode.dstIn,
                           child: ListView.builder(
                             controller: scrollController,
+                            physics: const ClampingScrollPhysics(),
                             keyboardDismissBehavior:
                                 ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.only(top: 60, bottom: 32),
@@ -648,7 +642,7 @@ Future<void> sendMessage({
                                     alignment: Alignment.centerLeft,
                                     child: TypingIndicator(
                                       color: context.colors.textSecondary,
-                                      dotSize: 6.0,
+                                      dotSize: 8.0,
                                     ),
                                   ),
                                 );
@@ -756,8 +750,8 @@ Future<void> sendMessage({
                                                       paragraphs[pIndex].trim(),
                                                       strutStyle:
                                                           const StrutStyle(
-                                                            fontSize: 15,
-                                                            height: 1.75,
+                                                            fontSize: 16,
+                                                            height: 1.65,
                                                             forceStrutHeight:
                                                                 true,
                                                           ),
@@ -765,8 +759,8 @@ Future<void> sendMessage({
                                                         color: context
                                                             .colors
                                                             .chatBubbleBotText,
-                                                        fontSize: 15,
-                                                        height: 1.75,
+                                                        fontSize: 16,
+                                                        height: 1.65,
                                                       ),
                                                     ),
                                                   );
@@ -777,21 +771,33 @@ Future<void> sendMessage({
                                         }
 
                                         final double maxBubbleWidth =
-                                            (constraints.maxWidth - 76).clamp(
+                                            (constraints.maxWidth - 80).clamp(
                                               0.0,
                                               double.infinity,
                                             );
-                                        final double contentWidth =
-                                            (maxBubbleWidth - 32).clamp(
+                                        final double maxTextWidth =
+                                            (maxBubbleWidth - 48).clamp(
                                               0.0,
                                               double.infinity,
                                             );
 
-                                        final textStyle = TextStyle(
-                                          color:
-                                              context.colors.chatBubbleUserText,
-                                          fontSize: 15,
-                                          height: 1.75,
+                                        final textStyle =
+                                            DefaultTextStyle.of(
+                                              context,
+                                            ).style.merge(
+                                              TextStyle(
+                                                color: context
+                                                    .colors
+                                                    .chatBubbleUserText,
+                                                fontSize: 16,
+                                                height: 1.5,
+                                              ),
+                                            );
+
+                                        const strutStyle = StrutStyle(
+                                          fontSize: 16,
+                                          height: 1.5,
+                                          forceStrutHeight: true,
                                         );
 
                                         final textPainter = TextPainter(
@@ -799,14 +805,39 @@ Future<void> sendMessage({
                                             text: message.message,
                                             style: textStyle,
                                           ),
+                                          strutStyle: strutStyle,
                                           textDirection: TextDirection.ltr,
-                                          maxLines: 3,
-                                        )..layout(maxWidth: contentWidth);
+                                          textScaler: MediaQuery.textScalerOf(
+                                            context,
+                                          ),
+                                          locale: Localizations.maybeLocaleOf(
+                                            context,
+                                          ),
+                                          maxLines: isExpanded ? null : 3,
+                                        )..layout(maxWidth: maxTextWidth);
 
                                         final bool exceedsThreeLines =
+                                            !isExpanded &&
                                             textPainter.didExceedMaxLines;
 
+                                        double longestLineWidth = 0.0;
+                                        for (final line
+                                            in textPainter
+                                                .computeLineMetrics()) {
+                                          if (line.width > longestLineWidth) {
+                                            longestLineWidth = line.width;
+                                          }
+                                        }
+
+                                        final double exactBubbleWidth =
+                                            longestLineWidth > 0
+                                            ? (longestLineWidth.ceilToDouble() +
+                                                      49.0)
+                                                  .clamp(0.0, maxBubbleWidth)
+                                            : maxBubbleWidth;
+
                                         return Container(
+                                          width: exactBubbleWidth,
                                           margin: const EdgeInsets.only(
                                             top: 24,
                                             bottom: 20,
@@ -828,128 +859,106 @@ Future<void> sendMessage({
                                                   topRight: Radius.circular(4),
                                                 ),
                                           ),
-                                          child: IntrinsicWidth(
-                                            child: Stack(
-                                              clipBehavior: Clip.none,
-                                              children: [
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 20,
-                                                        vertical: 14,
-                                                      ),
-                                                  child: AnimatedSize(
-                                                    duration: const Duration(
-                                                      milliseconds: 200,
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 24,
+                                                      vertical: 16,
                                                     ),
-                                                    curve: Curves.easeInOut,
-                                                    alignment:
-                                                        Alignment.topLeft,
-                                                    child: Text(
-                                                      message.message,
-                                                      strutStyle:
-                                                          const StrutStyle(
-                                                            fontSize: 15,
-                                                            height: 1.5,
-                                                            forceStrutHeight:
-                                                                true,
+                                                child: AnimatedSize(
+                                                  duration: const Duration(
+                                                    milliseconds: 200,
+                                                  ),
+                                                  curve: Curves.easeInOut,
+                                                  alignment: Alignment.topLeft,
+                                                  child: Text(
+                                                    message.message,
+                                                    strutStyle: strutStyle,
+                                                    style: textStyle,
+                                                    maxLines:
+                                                        (!exceedsThreeLines ||
+                                                            isExpanded)
+                                                        ? null
+                                                        : 3,
+                                                    overflow:
+                                                        (!exceedsThreeLines ||
+                                                            isExpanded)
+                                                        ? TextOverflow.visible
+                                                        : TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (exceedsThreeLines ||
+                                                  isExpanded)
+                                                Positioned(
+                                                  bottom: 8,
+                                                  right: 8,
+                                                  child: TactileWrapper(
+                                                    onTap: () {
+                                                      setState(() {
+                                                        if (isExpanded) {
+                                                          _expandedIndices
+                                                              .remove(index);
+                                                        } else {
+                                                          _expandedIndices.add(
+                                                            index,
+                                                          );
+                                                        }
+                                                      });
+                                                    },
+                                                    builder: (context, isActive) => AnimatedContainer(
+                                                      duration: const Duration(
+                                                        milliseconds: 150,
+                                                      ),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 2,
                                                           ),
-                                                      style: textStyle,
-                                                      maxLines:
-                                                          (!exceedsThreeLines ||
-                                                              isExpanded)
-                                                          ? null
-                                                          : 3,
-                                                      overflow:
-                                                          (!exceedsThreeLines ||
-                                                              isExpanded)
-                                                          ? TextOverflow.visible
-                                                          : TextOverflow
-                                                                .ellipsis,
+                                                      decoration: BoxDecoration(
+                                                        color: isActive
+                                                            ? Colors.white
+                                                                  .withValues(
+                                                                    alpha: 0.85,
+                                                                  )
+                                                            : Colors.white,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              12,
+                                                            ),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: Colors.black
+                                                                .withValues(
+                                                                  alpha: 0.12,
+                                                                ),
+                                                            blurRadius: 4,
+                                                            offset:
+                                                                const Offset(
+                                                                  0,
+                                                                  1,
+                                                                ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      child: Icon(
+                                                        isExpanded
+                                                            ? Icons
+                                                                  .keyboard_arrow_up_rounded
+                                                            : Icons
+                                                                  .keyboard_arrow_down_rounded,
+                                                        size: 14,
+                                                        color: context
+                                                            .colors
+                                                            .chatBubbleUser,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
-                                                if (exceedsThreeLines)
-                                                  Positioned(
-                                                    bottom: 8,
-                                                    right: 8,
-                                                    child: TactileWrapper(
-                                                      onTap: () {
-                                                        setState(() {
-                                                          if (isExpanded) {
-                                                            _expandedIndices
-                                                                .remove(
-                                                                  index,
-                                                                );
-                                                          } else {
-                                                            _expandedIndices
-                                                                .add(index);
-                                                          }
-                                                        });
-                                                      },
-                                                      builder:
-                                                          (context, isActive) =>
-                                                              AnimatedContainer(
-                                                                duration:
-                                                                    const Duration(
-                                                                      milliseconds:
-                                                                          150,
-                                                                    ),
-                                                                padding:
-                                                                    const EdgeInsets.symmetric(
-                                                                      horizontal:
-                                                                          8,
-                                                                      vertical:
-                                                                          2,
-                                                                    ),
-                                                                decoration: BoxDecoration(
-                                                                  color: isActive
-                                                                      ? Colors
-                                                                            .white
-                                                                            .withValues(
-                                                                              alpha:
-                                                                                  0.85,
-                                                                            )
-                                                                      : Colors
-                                                                            .white,
-                                                                  borderRadius:
-                                                                      BorderRadius.circular(
-                                                                        12,
-                                                                      ),
-                                                                  boxShadow: [
-                                                                    BoxShadow(
-                                                                      color: Colors
-                                                                          .black
-                                                                          .withValues(
-                                                                            alpha:
-                                                                                0.12,
-                                                                          ),
-                                                                      blurRadius:
-                                                                          4,
-                                                                      offset:
-                                                                          const Offset(
-                                                                            0,
-                                                                            1,
-                                                                          ),
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                                child: Icon(
-                                                                  isExpanded
-                                                                      ? Icons
-                                                                            .keyboard_arrow_up_rounded
-                                                                      : Icons
-                                                                            .keyboard_arrow_down_rounded,
-                                                                  size: 14,
-                                                                  color: context
-                                                                      .colors
-                                                                      .chatBubbleUser,
-                                                                ),
-                                                              ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
+                                            ],
                                           ),
                                         );
                                       },
@@ -1142,189 +1151,170 @@ Future<void> sendMessage({
                                               }
                                             }
                                           },
-                                          builder: (context, isActive) =>
-                                              AnimatedContainer(
-                                                duration: const Duration(
-                                                  milliseconds: 150,
+                                          builder: (context, isActive) => AnimatedContainer(
+                                            duration: const Duration(
+                                              milliseconds: 150,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 12,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isActive
+                                                  ? context.colors.cardLight
+                                                  : context.colors.card,
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              border: Border.all(
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.08,
                                                 ),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 14,
-                                                      vertical: 12,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: isActive
-                                                      ? context.colors.cardLight
-                                                      : context.colors.card,
-                                                  borderRadius:
-                                                      BorderRadius.circular(16),
-                                                  border: Border.all(
-                                                    color: Colors.black
+                                                width: 1,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  padding: const EdgeInsets.all(
+                                                    8,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.green
                                                         .withValues(
-                                                          alpha: 0.08,
+                                                          alpha: 0.12,
                                                         ),
-                                                    width: 1,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.table_chart_rounded,
+                                                    color: Colors.green,
+                                                    size: 22,
                                                   ),
                                                 ),
-                                                child: Row(
-                                                  children: [
-                                                    Container(
-                                                      padding:
-                                                          const EdgeInsets.all(
-                                                            8,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.green
-                                                            .withValues(
-                                                              alpha: 0.12,
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        message.exportFilePath!
+                                                            .split('/')
+                                                            .last,
+                                                        style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          fontSize: 13,
+                                                          color: context
+                                                              .colors
+                                                              .textPrimary,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Builder(
+                                                        builder: (_) {
+                                                          final file = File(
+                                                            message
+                                                                .exportFilePath!,
+                                                          );
+                                                          String sizeStr = "";
+                                                          if (file
+                                                              .existsSync()) {
+                                                            final bytes = file
+                                                                .lengthSync();
+                                                            sizeStr =
+                                                                bytes >=
+                                                                    1024 * 1024
+                                                                ? "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB"
+                                                                : "${(bytes / 1024).toStringAsFixed(1)} KB";
+                                                          }
+                                                          return Text(
+                                                            sizeStr.isNotEmpty
+                                                                ? "$sizeStr • Tap to open"
+                                                                : "Tap to open • Share icon to send",
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              color: context
+                                                                  .colors
+                                                                  .textSecondary,
                                                             ),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
+                                                          );
+                                                        },
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                TactileWrapper(
+                                                  onTap: () {
+                                                    final box =
+                                                        tileContext
+                                                                .findRenderObject()
+                                                            as RenderBox?;
+                                                    Share.shareXFiles(
+                                                      [
+                                                        XFile(
+                                                          message
+                                                              .exportFilePath!,
+                                                          mimeType: 'text/csv',
+                                                        ),
+                                                      ],
+                                                      sharePositionOrigin:
+                                                          box != null
+                                                          ? box.localToGlobal(
+                                                                  Offset.zero,
+                                                                ) &
+                                                                box.size
+                                                          : null,
+                                                    );
+                                                  },
+                                                  builder:
+                                                      (
+                                                        context,
+                                                        isShareActive,
+                                                      ) => AnimatedContainer(
+                                                        duration:
+                                                            const Duration(
+                                                              milliseconds: 150,
+                                                            ),
+                                                        padding:
+                                                            const EdgeInsets.all(
                                                               8,
                                                             ),
+                                                        decoration: BoxDecoration(
+                                                          color: isShareActive
+                                                              ? context
+                                                                    .colors
+                                                                    .cardLight
+                                                              : context
+                                                                    .colors
+                                                                    .cardLight
+                                                                    .withValues(
+                                                                      alpha: 0,
+                                                                    ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                999,
+                                                              ),
+                                                        ),
+                                                        child: Icon(
+                                                          Icons.share_outlined,
+                                                          size: 20,
+                                                          color: context
+                                                              .colors
+                                                              .textPrimary,
+                                                        ),
                                                       ),
-                                                      child: const Icon(
-                                                        Icons
-                                                            .table_chart_rounded,
-                                                        color: Colors.green,
-                                                        size: 22,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 12),
-                                                    Expanded(
-                                                      child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                          Text(
-                                                            message
-                                                                .exportFilePath!
-                                                                .split('/')
-                                                                .last,
-                                                            style: TextStyle(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              fontSize: 13,
-                                                              color: context
-                                                                  .colors
-                                                                  .textPrimary,
-                                                            ),
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                          ),
-                                                          const SizedBox(
-                                                            height: 2,
-                                                          ),
-                                                          Builder(
-                                                            builder: (_) {
-                                                              final file = File(
-                                                                message
-                                                                    .exportFilePath!,
-                                                              );
-                                                              String sizeStr =
-                                                                  "";
-                                                              if (file
-                                                                  .existsSync()) {
-                                                                final bytes = file
-                                                                    .lengthSync();
-                                                                sizeStr =
-                                                                    bytes >=
-                                                                        1024 *
-                                                                            1024
-                                                                    ? "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB"
-                                                                    : "${(bytes / 1024).toStringAsFixed(1)} KB";
-                                                              }
-                                                              return Text(
-                                                                sizeStr
-                                                                        .isNotEmpty
-                                                                    ? "$sizeStr • Tap to open"
-                                                                    : "Tap to open • Share icon to send",
-                                                                style: TextStyle(
-                                                                  fontSize: 11,
-                                                                  color: context
-                                                                      .colors
-                                                                      .textSecondary,
-                                                                ),
-                                                              );
-                                                            },
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                    TactileWrapper(
-                                                      onTap: () {
-                                                        final box =
-                                                            tileContext
-                                                                    .findRenderObject()
-                                                                as RenderBox?;
-                                                        Share.shareXFiles(
-                                                          [
-                                                            XFile(
-                                                              message
-                                                                  .exportFilePath!,
-                                                              mimeType:
-                                                                  'text/csv',
-                                                            ),
-                                                          ],
-                                                          sharePositionOrigin:
-                                                              box != null
-                                                              ? box.localToGlobal(
-                                                                      Offset
-                                                                          .zero,
-                                                                    ) &
-                                                                    box.size
-                                                              : null,
-                                                        );
-                                                      },
-                                                      builder:
-                                                          (
-                                                            context,
-                                                            isShareActive,
-                                                          ) => AnimatedContainer(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      150,
-                                                                ),
-                                                            padding:
-                                                                const EdgeInsets.all(
-                                                                  8,
-                                                                ),
-                                                            decoration: BoxDecoration(
-                                                              color:
-                                                                  isShareActive
-                                                                  ? context
-                                                                        .colors
-                                                                        .cardLight
-                                                                  : context
-                                                                        .colors
-                                                                        .cardLight
-                                                                        .withValues(
-                                                                          alpha:
-                                                                              0,
-                                                                        ),
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    999,
-                                                                  ),
-                                                            ),
-                                                            child: Icon(
-                                                              Icons
-                                                                  .share_outlined,
-                                                              size: 20,
-                                                              color: context
-                                                                  .colors
-                                                                  .textPrimary,
-                                                            ),
-                                                          ),
-                                                    ),
-                                                  ],
                                                 ),
-                                              ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1362,7 +1352,7 @@ Future<void> sendMessage({
                                               16,
                                             ),
                                             border: Border.all(
-                                              color: context.colors.cardLight, 
+                                              color: context.colors.cardLight,
                                               width: 1,
                                             ),
                                           ),
@@ -1407,7 +1397,7 @@ Future<void> sendMessage({
                                                   );
                                                 },
                                               ),
-                                              
+
                                               if (txs.length > 4)
                                                 TactileWrapper(
                                                   enableHaptics: true,
@@ -1423,69 +1413,67 @@ Future<void> sendMessage({
                                                     });
                                                   },
                                                   builder:
-                                                      (context, isActive) =>
-                                                          AnimatedContainer(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      150,
-                                                                ),
-                                                            padding:
-                                                                const EdgeInsets.symmetric(
-                                                                  vertical: 10,
-                                                                ),
-                                                            color: isActive
-                                                                ? context
-                                                                      .colors
-                                                                      .cardLight
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            0.5,
-                                                                      )
-                                                                : context
-                                                                      .colors
-                                                                      .cardLight
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            0,
-                                                                      ),
-                                                            child: Row(
-                                                              mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .center,
-                                                              children: [
-                                                                Text(
-                                                                  isTxExpanded
-                                                                      ? "Show less"
-                                                                      : "+ ${txs.length - 4} more transactions",
-                                                                  style: TextStyle(
-                                                                    color: context
-                                                                        .colors
-                                                                        .hero,
-                                                                    fontSize:
-                                                                        12,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w600,
-                                                                  ),
-                                                                ),
-                                                                const SizedBox(
-                                                                  width: 4,
-                                                                ),
-                                                                Icon(
-                                                                  isTxExpanded
-                                                                      ? Icons
-                                                                            .keyboard_arrow_up_rounded
-                                                                      : Icons
-                                                                            .keyboard_arrow_down_rounded,
-                                                                  size: 16,
-                                                                  color: context
-                                                                      .colors
-                                                                      .hero,
-                                                                ),
-                                                              ],
+                                                      (
+                                                        context,
+                                                        isActive,
+                                                      ) => AnimatedContainer(
+                                                        duration:
+                                                            const Duration(
+                                                              milliseconds: 150,
                                                             ),
-                                                          ),
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              vertical: 10,
+                                                            ),
+                                                        color: isActive
+                                                            ? context
+                                                                  .colors
+                                                                  .cardLight
+                                                                  .withValues(
+                                                                    alpha: 0.5,
+                                                                  )
+                                                            : context
+                                                                  .colors
+                                                                  .cardLight
+                                                                  .withValues(
+                                                                    alpha: 0,
+                                                                  ),
+                                                        child: Row(
+                                                          mainAxisAlignment:
+                                                              MainAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            Text(
+                                                              isTxExpanded
+                                                                  ? "Show less"
+                                                                  : "+ ${txs.length - 4} more transactions",
+                                                              style: TextStyle(
+                                                                color: context
+                                                                    .colors
+                                                                    .hero,
+                                                                fontSize: 12,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 4,
+                                                            ),
+                                                            Icon(
+                                                              isTxExpanded
+                                                                  ? Icons
+                                                                        .keyboard_arrow_up_rounded
+                                                                  : Icons
+                                                                        .keyboard_arrow_down_rounded,
+                                                              size: 16,
+                                                              color: context
+                                                                  .colors
+                                                                  .hero,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
                                                 ),
                                             ],
                                           ),
@@ -1559,6 +1547,4 @@ Future<void> sendMessage({
       ),
     );
   }
-
-
 }

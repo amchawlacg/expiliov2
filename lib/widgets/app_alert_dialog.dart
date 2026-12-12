@@ -71,7 +71,7 @@ class AppAlertDialog {
                     cancelText,
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       fontSize: 14,
                     ),
                   ),
@@ -100,7 +100,7 @@ class AppAlertDialog {
                     confirmText,
                     style: TextStyle(
                       color: confirmTextColor,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w400,
                       fontSize: 14,
                     ),
                   ),
