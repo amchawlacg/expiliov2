@@ -107,6 +107,7 @@ class _IndividualLedgerDetailScreenState
 
   String _currentContactName = "";
   int? _currentAvatarId;
+  bool _isContactDisconnected = false;
 
   void _handleDataChanged() {
     if (!mounted) return;
@@ -165,12 +166,15 @@ class _IndividualLedgerDetailScreenState
     final authUid = FirebaseAuth.instance.currentUser?.uid;
     _currentUserId = authUid ?? session?['id'] as String? ?? 'local_user';
 
-    // Fetch latest contact details (name & avatar)
+    // Fetch latest contact details (name & avatar); null means contact was removed/disconnected
     final contact = await _ledgerService.getContactById(widget.contactId);
-    if (contact != null && mounted) {
+    if (mounted) {
       setState(() {
-        _currentContactName = contact.displayName;
-        _currentAvatarId = contact.avatarId;
+        if (contact != null) {
+          _currentContactName = contact.displayName;
+          _currentAvatarId = contact.avatarId;
+        }
+        _isContactDisconnected = contact == null;
       });
     }
 
@@ -393,12 +397,52 @@ class _IndividualLedgerDetailScreenState
     );
   }
   
+  Widget _buildDisconnectedBanner() {
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: colors.cardLight.withValues(alpha: 0.9),
+          width: 1.0,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.link_off_rounded,
+            size: 18,
+            color: colors.textSecondary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              "Connect again in order to send new transactions",
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFloatingActionButton() {
     final colors = context.colors;
+    if (_isContactDisconnected) {
+      return const SizedBox.shrink();
+    }
 
     return TactileWrapper(
       enableHaptics: true,
       onTap: () async {
+        if (_isContactDisconnected) return;
         final updated = await Navigator.push<bool>(
           context,
           MaterialPageRoute(
@@ -443,12 +487,17 @@ class _IndividualLedgerDetailScreenState
   }
 
 Widget _buildFloatingInputDock() {
+    if (_isContactDisconnected) {
+      return const SizedBox.shrink();
+    }
+
     return ChatInputBar(
       controller: _inputController,
       focusNode: _inputFocusNode,
       isSending: _isSending,
       hintText: 'Ask or log: "$_currentContactName paid 20 for coffee"',
       onSend: (text, attachment) async {
+        if (_isContactDisconnected) return;
         setState(() => _isSending = true);
 
         try {
@@ -673,9 +722,10 @@ Widget _buildFloatingInputDock() {
     final items = _filteredTransactions;
 
     // Derived dynamic clearances based on measured dock height
-    final double bottomScrollClearance = _dockHeight + 84.0;
-    final double floatingControlsBottom = _dockHeight + 12.0;
-    final double scrimHeight = _dockHeight + 64.0;
+    final double effectiveDockHeight = _isContactDisconnected ? 0.0 : _dockHeight;
+    final double bottomScrollClearance = effectiveDockHeight + 84.0;
+    final double floatingControlsBottom = effectiveDockHeight + 12.0;
+    final double scrimHeight = effectiveDockHeight + 64.0;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -809,6 +859,8 @@ Widget _buildFloatingInputDock() {
 
             const SizedBox(height: 14),
             _buildFullWidthDivider(),
+
+            if (_isContactDisconnected) _buildDisconnectedBanner(),
 
             // Transactions List, Overlaid Actions, and Floating Chat Dock
             Expanded(

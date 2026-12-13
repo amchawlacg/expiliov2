@@ -354,13 +354,8 @@ class SyncService {
     }
   }
 
-  /// Handles outgoing Contact updates (e.g. cleared_at cutoff)
+  /// Handles outgoing Contact updates (e.g. cleared_at cutoff) and deletions
   Future<bool> _processContactSync(SyncQueueItem item) async {
-    if (item.action != 'UPDATE' && item.action != 'CREATE') {
-      // Contact creation/deletion is handled via /share-code/connect
-      return true;
-    }
-
     final Map<String, dynamic> payloadMap = item.payload is String
         ? jsonDecode(item.payload as String)
         : (item.payload is Map
@@ -380,6 +375,29 @@ class SyncService {
 
     final String contactUserId =
         (payloadMap['user_id'] ?? payloadMap['id'] ?? item.entityId).toString();
+
+    if (item.action == 'DELETE') {
+      if (contactUserId.isEmpty) return true;
+      final uri = Uri.parse(
+        '$_baseUrl/contacts/${Uri.encodeComponent(contactUserId)}?user_id=${Uri.encodeComponent(currentUserId)}',
+      );
+      appLog('🟡 [SYNC] Deleting contact link for: $contactUserId');
+      final response = await http.delete(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-User-Id': currentUserId,
+        },
+      );
+      appLog('🔵 [SYNC] Contact DELETE response code: ${response.statusCode}');
+      return response.statusCode == 200 ||
+          response.statusCode == 204 ||
+          response.statusCode == 404;
+    }
+
+    if (item.action != 'UPDATE' && item.action != 'CREATE') {
+      return true;
+    }
 
     final bodyData = jsonEncode({
       'user_id': currentUserId,
@@ -1137,12 +1155,10 @@ class SyncService {
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
 
-      if (remoteContacts.isNotEmpty) {
-        await _database.hydrateContactsFromRemote(remoteContacts);
-        appLog(
-          '✅ [SYNC] Successfully restored ${remoteContacts.length} contacts.',
-        );
-      }
+      await _database.hydrateContactsFromRemote(remoteContacts);
+      appLog(
+        '✅ [SYNC] Successfully hydrated ${remoteContacts.length} contacts.',
+      );
 
       return true;
     } on TimeoutException {

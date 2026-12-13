@@ -1223,11 +1223,13 @@ class DatabaseHelper {
   Future<int> deleteContact(String id) async {
     final db = await instance.database;
     return await db.transaction((txn) async {
+      await txn.rawQuery('PRAGMA foreign_keys = OFF');
       final rows = await txn.delete(
         'contacts',
         where: 'id = ?',
         whereArgs: [id],
       );
+      await txn.rawQuery('PRAGMA foreign_keys = ON');
 
       await _enqueueSyncAction(
         txn,
@@ -1235,6 +1237,25 @@ class DatabaseHelper {
         entityId: id,
         action: 'DELETE',
       );
+      return rows;
+    });
+  }
+
+  /// Removes a contact row locally from remote sync without enqueuing a new
+  /// sync_queue DELETE action or cascade-deleting past shared_transactions.
+  Future<int> deleteContactFromRemoteSync(String idOrUserId) async {
+    final cleanId = idOrUserId.trim();
+    if (cleanId.isEmpty) return 0;
+
+    final db = await instance.database;
+    return await db.transaction((txn) async {
+      await txn.rawQuery('PRAGMA foreign_keys = OFF');
+      final rows = await txn.delete(
+        'contacts',
+        where: 'id = ? OR user_id = ?',
+        whereArgs: [cleanId, cleanId],
+      );
+      await txn.rawQuery('PRAGMA foreign_keys = ON');
       return rows;
     });
   }
@@ -1858,15 +1879,24 @@ class DatabaseHelper {
     List<Map<String, dynamic>> remoteContacts,
   ) async {
     final db = await database;
-    final batch = db.batch();
+    final Set<String> activeRemoteKeys = <String>{};
 
-    for (final contact in remoteContacts) {
-      final int? avatarId = contact['avatar_id'] is int
-          ? contact['avatar_id'] as int
-          : int.tryParse(contact['avatar_id']?.toString() ?? '');
+    await db.transaction((txn) async {
+      await txn.rawQuery('PRAGMA foreign_keys = OFF');
 
-      batch.rawInsert(
-        '''
+      final batch = txn.batch();
+      for (final contact in remoteContacts) {
+        final String idVal = (contact['id'] ?? '').toString().trim();
+        final String uidVal = (contact['user_id'] ?? '').toString().trim();
+        if (idVal.isNotEmpty) activeRemoteKeys.add(idVal);
+        if (uidVal.isNotEmpty) activeRemoteKeys.add(uidVal);
+
+        final int? avatarId = contact['avatar_id'] is int
+            ? contact['avatar_id'] as int
+            : int.tryParse(contact['avatar_id']?.toString() ?? '');
+
+        batch.rawInsert(
+          '''
       INSERT INTO contacts (id, user_id, original_name, custom_nickname, avatar_id, cleared_at, last_seen_at, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
@@ -1877,21 +1907,42 @@ class DatabaseHelper {
         last_seen_at = COALESCE(excluded.last_seen_at, contacts.last_seen_at),
         updated_at = excluded.updated_at
     ''',
-        [
-          contact['id'],
-          contact['user_id'],
-          contact['original_name'],
-          contact['custom_nickname'],
-          avatarId,
-          contact['cleared_at'],
-          contact['last_seen_at'],
-          contact['created_at'],
-          contact['updated_at'],
-        ],
-      );
-    }
+          [
+            contact['id'],
+            contact['user_id'],
+            contact['original_name'],
+            contact['custom_nickname'],
+            avatarId,
+            contact['cleared_at'],
+            contact['last_seen_at'],
+            contact['created_at'],
+            contact['updated_at'],
+          ],
+        );
+      }
 
-    await batch.commit(noResult: true);
+      await batch.commit(noResult: true);
+
+      // Remove local contacts absent from the active server list (including when empty)
+      final localRows = await txn.query('contacts', columns: ['id', 'user_id']);
+      for (final row in localRows) {
+        final String localId = (row['id'] ?? '').toString().trim();
+        final String localUid = (row['user_id'] ?? '').toString().trim();
+        final bool stillActive =
+            (localId.isNotEmpty && activeRemoteKeys.contains(localId)) ||
+            (localUid.isNotEmpty && activeRemoteKeys.contains(localUid));
+
+        if (!stillActive && localId.isNotEmpty) {
+          await txn.delete(
+            'contacts',
+            where: 'id = ?',
+            whereArgs: [localId],
+          );
+        }
+      }
+
+      await txn.rawQuery('PRAGMA foreign_keys = ON');
+    });
   }
 
   /// Bulk insert/update shared transactions from the cloud without triggering sync_queue

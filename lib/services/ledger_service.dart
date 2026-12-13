@@ -46,6 +46,15 @@ class LedgerService {
     return await _database.deleteContact(id);
   }
 
+  /// Deletes a contact locally and triggers sync so the backend severs the
+  /// mutual link and emits a `contacts` sync event to the counterpart.
+  Future<void> deleteContactWithSync(ContactModel contact) async {
+    final String identifier =
+        (contact.id?.isNotEmpty == true) ? contact.id! : contact.userId;
+    await deleteContact(identifier);
+    SyncService().processSyncQueue();
+  }
+
   /// Sets the cutoff timestamp to hide historical transactions for a 1-on-1 contact.
   Future<void> clearContactHistory({
     required String contactId,
