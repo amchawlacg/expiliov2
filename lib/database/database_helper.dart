@@ -185,6 +185,7 @@ class DatabaseHelper {
         custom_nickname TEXT NOT NULL,
         avatar_id INTEGER,
         cleared_at TEXT,
+        last_seen_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
@@ -211,6 +212,7 @@ class DatabaseHelper {
         display_name TEXT NOT NULL,
         joined_at TEXT NOT NULL,
         cleared_at TEXT, -- 👈 ISO8601 string timestamp
+        last_seen_at TEXT,
         FOREIGN KEY (group_id) REFERENCES groups (id) ON DELETE CASCADE
       )
     ''');
@@ -231,6 +233,7 @@ class DatabaseHelper {
         paid_by_name TEXT NOT NULL,
         split_type TEXT NOT NULL DEFAULT 'EQUAL',
         split_details TEXT, -- 👈 ADDED: stores JSON map like {"user_id": 20.0}
+        update_history TEXT, -- JSON array of creation & edit audit snapshots
         is_settlement INTEGER DEFAULT 0,
         date TEXT NOT NULL,
         created_at TEXT NOT NULL,
@@ -1370,7 +1373,8 @@ class DatabaseHelper {
           gm.display_name
         ) AS display_name,
         gm.joined_at,
-        gm.cleared_at
+        gm.cleared_at,
+        gm.last_seen_at
       FROM group_members gm
       LEFT JOIN contacts c ON gm.user_id = c.user_id
       WHERE gm.group_id = ?
@@ -1594,13 +1598,36 @@ class DatabaseHelper {
 
   // --- SHARED TRANSACTIONS & SETTLEMENTS ---
 
-  /// Inserts a shared transaction (or settlement payment) and records it in the sync queue.
+  /// Inserts a shared transaction (or settlement payment), appends an initial
+  /// 'created' audit entry if none is present, and records it in the sync queue.
   Future<String> insertSharedTransaction(
-    SharedTransactionModel transaction,
-  ) async {
+    SharedTransactionModel transaction, {
+    String? actorId,
+    String? actorName,
+  }) async {
     final db = await instance.database;
     final String id = transaction.id ?? const Uuid().v4();
-    final newTransaction = transaction.copyWith(id: id);
+    final DateTime now = DateTime.now().toUtc();
+
+    final List<SharedTransactionAuditEntry> history =
+        transaction.updateHistory != null &&
+            transaction.updateHistory!.isNotEmpty
+        ? List<SharedTransactionAuditEntry>.from(transaction.updateHistory!)
+        : [
+            SharedTransactionAuditEntry(
+              action: 'created',
+              byId: actorId ?? transaction.paidByUserId,
+              byName: actorName ?? transaction.paidByName,
+              at: now,
+              amount: transaction.totalAmount,
+              splits: transaction.splitDetails ?? const {},
+            ),
+          ];
+
+    final newTransaction = transaction.copyWith(
+      id: id,
+      updateHistory: history,
+    );
 
     return await db.transaction((txn) async {
       await txn.insert('shared_transactions', newTransaction.toMap());
@@ -1655,8 +1682,8 @@ class DatabaseHelper {
     if (cutoffStr != null && cutoffStr.isNotEmpty) {
       results = await db.query(
         'shared_transactions',
-        where: 'group_id = ? AND date > ?',
-        whereArgs: [groupId, cutoffStr],
+        where: 'group_id = ? AND (date > ? OR updated_at > ?)',
+        whereArgs: [groupId, cutoffStr, cutoffStr],
         orderBy: 'date DESC, created_at DESC',
       );
     } else {
@@ -1710,8 +1737,8 @@ class DatabaseHelper {
     if (cutoffStr != null && cutoffStr.isNotEmpty) {
       results = await db.query(
         'shared_transactions',
-        where: 'contact_id = ? AND date > ?',
-        whereArgs: [contactId, cutoffStr],
+        where: 'contact_id = ? AND (date > ? OR updated_at > ?)',
+        whereArgs: [contactId, cutoffStr, cutoffStr],
         orderBy: 'date DESC, created_at DESC',
       );
     } else {
@@ -1739,26 +1766,65 @@ class DatabaseHelper {
     return SharedTransactionModel.fromMap(results.first);
   }
 
-  /// Updates an existing shared transaction.
+  /// Updates an existing shared transaction and appends an 'edited' audit entry
+  /// when local edit metadata (actorId/actorName) is supplied.
   Future<int> updateSharedTransaction(
-    SharedTransactionModel transaction,
-  ) async {
+    SharedTransactionModel transaction, {
+    String? actorId,
+    String? actorName,
+    bool appendEditHistory = true,
+  }) async {
     final db = await instance.database;
     return await db.transaction((txn) async {
+      SharedTransactionModel finalTx = transaction;
+
+      if (appendEditHistory &&
+          transaction.id != null &&
+          actorId != null &&
+          actorName != null) {
+        final existingRows = await txn.query(
+          'shared_transactions',
+          columns: ['update_history'],
+          where: 'id = ?',
+          whereArgs: [transaction.id],
+          limit: 1,
+        );
+
+        final List<SharedTransactionAuditEntry> history = [
+          ...(transaction.updateHistory ??
+              (existingRows.isNotEmpty
+                  ? SharedTransactionModel.parseHistory(
+                      existingRows.first['update_history'],
+                    )
+                  : <SharedTransactionAuditEntry>[])),
+          SharedTransactionAuditEntry(
+            action: 'edited',
+            byId: actorId,
+            byName: actorName,
+            at: DateTime.now().toUtc(),
+            amount: transaction.totalAmount,
+            splits: transaction.splitDetails ?? const {},
+          ),
+        ];
+
+        finalTx = transaction.copyWith(updateHistory: history);
+      }
+
+      final Map<String, dynamic> txMap = finalTx.toMap();
       final rows = await txn.update(
         'shared_transactions',
-        transaction.toMap(),
+        txMap,
         where: 'id = ?',
-        whereArgs: [transaction.id],
+        whereArgs: [finalTx.id],
       );
 
-      if (transaction.id != null) {
+      if (finalTx.id != null) {
         await _enqueueSyncAction(
           txn,
           entityType: 'shared_transaction',
-          entityId: transaction.id!,
+          entityId: finalTx.id!,
           action: 'UPDATE',
-          payload: transaction.toMap(),
+          payload: txMap,
         );
       }
       return rows;
@@ -1801,13 +1867,14 @@ class DatabaseHelper {
 
       batch.rawInsert(
         '''
-      INSERT INTO contacts (id, user_id, original_name, custom_nickname, avatar_id, cleared_at, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO contacts (id, user_id, original_name, custom_nickname, avatar_id, cleared_at, last_seen_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         original_name = excluded.original_name,
         custom_nickname = excluded.custom_nickname,
         avatar_id = excluded.avatar_id,
         cleared_at = COALESCE(excluded.cleared_at, contacts.cleared_at),
+        last_seen_at = COALESCE(excluded.last_seen_at, contacts.last_seen_at),
         updated_at = excluded.updated_at
     ''',
         [
@@ -1817,6 +1884,7 @@ class DatabaseHelper {
           contact['custom_nickname'],
           avatarId,
           contact['cleared_at'],
+          contact['last_seen_at'],
           contact['created_at'],
           contact['updated_at'],
         ],
@@ -1872,7 +1940,7 @@ class DatabaseHelper {
 
           final existing = await txn.query(
             'group_members',
-            columns: ['id', 'cleared_at'],
+            columns: ['id', 'cleared_at', 'last_seen_at'],
             where: 'group_id = ? AND user_id = ?',
             whereArgs: [groupId, userId],
             limit: 1,
@@ -1884,6 +1952,11 @@ class DatabaseHelper {
               (existing.isNotEmpty
                   ? existing.first['cleared_at'] as String?
                   : null);
+          final lastSeenAtIso =
+              member.lastSeenAt?.toIso8601String() ??
+              (existing.isNotEmpty
+                  ? existing.first['last_seen_at'] as String?
+                  : null);
 
           if (existing.isNotEmpty) {
             await txn.update(
@@ -1892,6 +1965,7 @@ class DatabaseHelper {
                 'display_name': member.displayName,
                 'joined_at': joinedAtIso,
                 'cleared_at': clearedAtIso,
+                'last_seen_at': lastSeenAtIso,
               },
               where: 'id = ?',
               whereArgs: [existing.first['id']],
@@ -1903,6 +1977,7 @@ class DatabaseHelper {
               'display_name': member.displayName,
               'joined_at': joinedAtIso,
               'cleared_at': clearedAtIso,
+              'last_seen_at': lastSeenAtIso,
             });
           }
         }
@@ -2039,6 +2114,164 @@ class DatabaseHelper {
       "💾 [DB] Successfully inserted initial user session (avatar_id: $avatarId)",
     );
     return 1;
+  }
+
+  /// Updates last_seen_at for a contact and enqueues an UPDATE for cross-device sync.
+  Future<int> updateContactLastSeenAt({
+    required String contactId,
+    required DateTime lastSeenAt,
+  }) async {
+    final db = await instance.database;
+    final String nowIso = DateTime.now().toIso8601String();
+    final String seenIso = lastSeenAt.toIso8601String();
+
+    return await db.transaction((txn) async {
+      final rows = await txn.update(
+        'contacts',
+        {'last_seen_at': seenIso, 'updated_at': nowIso},
+        where: 'id = ?',
+        whereArgs: [contactId],
+      );
+
+      final updatedRows = await txn.query(
+        'contacts',
+        where: 'id = ?',
+        whereArgs: [contactId],
+        limit: 1,
+      );
+
+      if (updatedRows.isNotEmpty) {
+        await _enqueueSyncAction(
+          txn,
+          entityType: 'contact',
+          entityId: contactId,
+          action: 'UPDATE',
+          payload: updatedRows.first,
+        );
+      }
+
+      return rows;
+    });
+  }
+
+  /// Updates last_seen_at for a group member and enqueues an UPDATE for cross-device sync.
+  Future<int> updateGroupMemberLastSeenAt({
+    required String groupId,
+    required String userId,
+    required DateTime lastSeenAt,
+  }) async {
+    final db = await instance.database;
+    final String seenIso = lastSeenAt.toIso8601String();
+
+    return await db.transaction((txn) async {
+      final rows = await txn.update(
+        'group_members',
+        {'last_seen_at': seenIso},
+        where: 'group_id = ? AND user_id = ?',
+        whereArgs: [groupId, userId],
+      );
+
+      final updatedRows = await txn.query(
+        'group_members',
+        where: 'group_id = ? AND user_id = ?',
+        whereArgs: [groupId, userId],
+        limit: 1,
+      );
+
+      if (updatedRows.isNotEmpty) {
+        final memberMap = updatedRows.first;
+        await _enqueueSyncAction(
+          txn,
+          entityType: 'group_member',
+          entityId: memberMap['id'].toString(),
+          action: 'UPDATE',
+          payload: memberMap,
+        );
+      }
+
+      return rows;
+    });
+  }
+
+  /// Counts shared_transactions created or edited after last_seen_at (and after cleared_at if set) for a contact.
+  Future<int> getUnseenSharedTxCountForContact({
+    required String contactId,
+    String? currentUserId,
+  }) async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'contacts',
+      columns: ['cleared_at', 'last_seen_at'],
+      where: 'id = ?',
+      whereArgs: [contactId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+
+    final String? clearedAt = rows.first['cleared_at'] as String?;
+    final String? lastSeenAt = rows.first['last_seen_at'] as String?;
+
+    final whereParts = <String>['contact_id = ?'];
+    final args = <Object?>[contactId];
+
+    if (currentUserId != null && currentUserId.isNotEmpty) {
+      whereParts.add('paid_by_user_id != ?');
+      args.add(currentUserId);
+    }
+
+    if (clearedAt != null && clearedAt.isNotEmpty) {
+      whereParts.add('(date > ? OR updated_at > ?)');
+      args.addAll([clearedAt, clearedAt]);
+    }
+
+    if (lastSeenAt != null && lastSeenAt.isNotEmpty) {
+      whereParts.add('(created_at > ? OR updated_at > ?)');
+      args.addAll([lastSeenAt, lastSeenAt]);
+    }
+
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM shared_transactions WHERE ${whereParts.join(' AND ')}',
+      args,
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Counts shared_transactions created or edited after the user's last_seen_at (and after cleared_at if set) in a group.
+  Future<int> getUnseenSharedTxCountForGroup({
+    required String groupId,
+    required String currentUserId,
+  }) async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'group_members',
+      columns: ['cleared_at', 'last_seen_at'],
+      where: 'group_id = ? AND user_id = ?',
+      whereArgs: [groupId, currentUserId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+
+    final String? clearedAt = rows.first['cleared_at'] as String?;
+    final String? lastSeenAt = rows.first['last_seen_at'] as String?;
+
+    final whereParts = <String>['group_id = ?', 'paid_by_user_id != ?'];
+    final args = <Object?>[groupId, currentUserId];
+
+    if (clearedAt != null && clearedAt.isNotEmpty) {
+      whereParts.add('(date > ? OR updated_at > ?)');
+      args.addAll([clearedAt, clearedAt]);
+    }
+
+    if (lastSeenAt != null && lastSeenAt.isNotEmpty) {
+      whereParts.add('(created_at > ? OR updated_at > ?)');
+      args.addAll([lastSeenAt, lastSeenAt]);
+    }
+
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM shared_transactions WHERE ${whereParts.join(' AND ')}',
+      args,
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
   }
 
   /// Public method to enqueue sync actions from outside transactions (e.g. SyncService)

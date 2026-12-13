@@ -111,6 +111,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   List<SharedTransactionModel> _expenses = [];
   List<GroupMemberBalance> _memberBalances = [];
   double _netPositionBase = 0.0; // In USD anchor
+  bool _hasMarkedInitialSeen = false;
 
   void _handleDataChanged() {
     if (!mounted) return;
@@ -333,6 +334,40 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     );
     _netPositionBase =
         balancesMap[selfMember.userId] ?? balancesMap[_currentUserId] ?? 0.0;
+
+    if (!_hasMarkedInitialSeen) {
+      _hasMarkedInitialSeen = true;
+      unawaited(_markGroupSeen(txs));
+    }
+  }
+
+  Future<void> _markGroupSeen(List<SharedTransactionModel> txs) async {
+    if (widget.groupId.isEmpty || _currentUserId.isEmpty) return;
+
+    DateTime latestSeen = DateTime.now().toUtc();
+    for (final tx in txs) {
+      for (final candidate in [tx.updatedAt, tx.createdAt, tx.date]) {
+        if (candidate.isAfter(latestSeen)) {
+          latestSeen = candidate;
+        }
+      }
+    }
+
+    final currentMember = _members.cast<GroupMemberModel?>().firstWhere(
+      (m) => m?.userId == _currentUserId,
+      orElse: () => null,
+    );
+    final prevSeen = currentMember?.lastSeenAt;
+    if (prevSeen != null && !latestSeen.isAfter(prevSeen)) {
+      return;
+    }
+
+    await DatabaseHelper.instance.updateGroupMemberLastSeenAt(
+      groupId: widget.groupId,
+      userId: _currentUserId,
+      lastSeenAt: latestSeen,
+    );
+    unawaited(SyncService().processSyncQueue());
   }
 
   @override

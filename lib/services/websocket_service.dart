@@ -24,6 +24,9 @@ class WebSocketService {
   Stream<Map<String, dynamic>> get ledgerEvents =>
       _ledgerEventsController.stream;
 
+  bool get isConnected =>
+      _socket != null && _socket!.readyState == WebSocket.open;
+
   WebSocket? _socket;
 
   Timer? _pingTimer;

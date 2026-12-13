@@ -5,6 +5,7 @@ class GroupMemberModel {
   final String displayName;
   final DateTime joinedAt;
   final DateTime? clearedAt; // Nullable cutoff timestamp
+  final DateTime? lastSeenAt;
 
   GroupMemberModel({
     this.id,
@@ -13,6 +14,7 @@ class GroupMemberModel {
     required this.displayName,
     required this.joinedAt,
     this.clearedAt,
+    this.lastSeenAt,
   });
 
   GroupMemberModel copyWith({
@@ -23,6 +25,8 @@ class GroupMemberModel {
     DateTime? joinedAt,
     DateTime? clearedAt,
     bool clearClearedAt = false,
+    DateTime? lastSeenAt,
+    bool clearLastSeenAt = false,
   }) {
     return GroupMemberModel(
       id: id ?? this.id,
@@ -31,6 +35,7 @@ class GroupMemberModel {
       displayName: displayName ?? this.displayName,
       joinedAt: joinedAt ?? this.joinedAt,
       clearedAt: clearClearedAt ? null : (clearedAt ?? this.clearedAt),
+      lastSeenAt: clearLastSeenAt ? null : (lastSeenAt ?? this.lastSeenAt),
     );
   }
 
@@ -42,6 +47,7 @@ class GroupMemberModel {
       'display_name': displayName,
       'joined_at': joinedAt.toIso8601String(),
       'cleared_at': clearedAt?.toIso8601String(),
+      'last_seen_at': lastSeenAt?.toIso8601String(),
     };
   }
 
@@ -68,6 +74,7 @@ class GroupMemberModel {
       displayName: map['display_name'] as String,
       joinedAt: DateTime.parse(map['joined_at'] as String),
       clearedAt: parseDate(map['cleared_at']),
+      lastSeenAt: parseDate(map['last_seen_at']),
     );
   }
 }

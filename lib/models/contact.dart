@@ -7,6 +7,7 @@ class ContactModel {
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? clearedAt; // Nullable cutoff timestamp
+  final DateTime? lastSeenAt;
 
   ContactModel({
     this.id,
@@ -17,6 +18,7 @@ class ContactModel {
     required this.createdAt,
     required this.updatedAt,
     this.clearedAt,
+    this.lastSeenAt,
   });
 
   /// The active display name to show in the UI:
@@ -34,6 +36,8 @@ class ContactModel {
     DateTime? updatedAt,
     DateTime? clearedAt,
     bool clearClearedAt = false,
+    DateTime? lastSeenAt,
+    bool clearLastSeenAt = false,
   }) {
     return ContactModel(
       id: id ?? this.id,
@@ -44,6 +48,7 @@ class ContactModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       clearedAt: clearClearedAt ? null : (clearedAt ?? this.clearedAt),
+      lastSeenAt: clearLastSeenAt ? null : (lastSeenAt ?? this.lastSeenAt),
     );
   }
 
@@ -57,6 +62,7 @@ class ContactModel {
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
       'cleared_at': clearedAt?.toIso8601String(),
+      'last_seen_at': lastSeenAt?.toIso8601String(),
     };
   }
 
@@ -78,6 +84,7 @@ class ContactModel {
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
       clearedAt: parseDate(map['cleared_at']),
+      lastSeenAt: parseDate(map['last_seen_at']),
     );
   }
 }

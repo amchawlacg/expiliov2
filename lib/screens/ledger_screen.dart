@@ -81,9 +81,11 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
 
   List<ContactModel> _contacts = [];
   Map<String, double> _contactBalances = {}; // contactId -> net balance
+  Map<String, int> _contactUnseenCounts = {}; // contactId -> unseen count
 
   List<GroupModel> _groups = [];
   Map<String, double> _groupBalances = {}; // groupId -> net balance
+  Map<String, int> _groupUnseenCounts = {}; // groupId -> unseen count
 
   late PageController _tabPageController;
   double _horizontalDragDelta = 0.0;
@@ -164,16 +166,23 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
     final groups = await _ledgerService.getGroups();
 
     final Map<String, double> contactBalMap = {};
+    final Map<String, int> contactUnseenMap = {};
     for (final c in contacts) {
       if (c.id != null) {
         contactBalMap[c.id!] = await _ledgerService.getContactNetBalance(
           contactId: c.id!,
           currentUserId: _currentUserId,
         );
+        contactUnseenMap[c.id!] = await DatabaseHelper.instance
+            .getUnseenSharedTxCountForContact(
+              contactId: c.id!,
+              currentUserId: _currentUserId,
+            );
       }
     }
 
     final Map<String, double> groupBalMap = {};
+    final Map<String, int> groupUnseenMap = {};
     for (final g in groups) {
       if (g.id != null) {
         groupBalMap[g.id!] = await _ledgerService.getGroupNetBalance(
@@ -181,6 +190,11 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
           currentUserId: _currentUserId,
           currentUserName: _currentUserName, // 👈 Passed currentUserName
         );
+        groupUnseenMap[g.id!] = await DatabaseHelper.instance
+            .getUnseenSharedTxCountForGroup(
+              groupId: g.id!,
+              currentUserId: _currentUserId,
+            );
       }
     }
 
@@ -188,8 +202,10 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
     setState(() {
       _contacts = contacts;
       _contactBalances = contactBalMap;
+      _contactUnseenCounts = contactUnseenMap;
       _groups = groups;
       _groupBalances = groupBalMap;
+      _groupUnseenCounts = groupUnseenMap;
       _isLoading = false;
     });
 
@@ -265,6 +281,30 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
       height: 1,
       thickness: 1,
       color: context.colors.cardLight.withValues(alpha: 0.6),
+    );
+  }
+
+  Widget _buildUnseenPill(int count) {
+    if (count <= 0) return const SizedBox.shrink();
+    final colors = context.colors;
+    final label = count > 99 ? '99+' : count.toString();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.hero,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          height: 1.1,
+        ),
+      ),
     );
   }
 
@@ -560,13 +600,20 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
                 ],
               ),
             ),
-            Text(
-              formattedAmount,
-              style: TextStyle(
-                color: amountColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  formattedAmount,
+                  style: TextStyle(
+                    color: amountColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                _buildUnseenPill(_contactUnseenCounts[contact.id] ?? 0),
+              ],
             ),
           ],
         ),
@@ -675,13 +722,20 @@ class _MainLedgerScreenState extends State<MainLedgerScreen> {
                 ],
               ),
             ),
-            Text(
-              formattedAmount,
-              style: TextStyle(
-                color: amountColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  formattedAmount,
+                  style: TextStyle(
+                    color: amountColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                _buildUnseenPill(_groupUnseenCounts[group.id] ?? 0),
+              ],
             ),
           ],
         ),

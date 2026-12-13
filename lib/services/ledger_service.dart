@@ -161,9 +161,17 @@ class LedgerService {
     return await _database.getSharedTransactionById(id);
   }
 
-  Future<int> updateSharedTransaction(SharedTransactionModel tx) async {
+  Future<int> updateSharedTransaction(
+    SharedTransactionModel tx, {
+    required String actorId,
+    required String actorName,
+  }) async {
     final updated = tx.copyWith(updatedAt: DateTime.now());
-    return await _database.updateSharedTransaction(updated);
+    return await _database.updateSharedTransaction(
+      updated,
+      actorId: actorId,
+      actorName: actorName,
+    );
   }
 
   Future<int> deleteSharedTransaction(String id) async {

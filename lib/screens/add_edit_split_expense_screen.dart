@@ -98,6 +98,9 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
 
   final exchangeRateController = TextEditingController(text: "1.0");
   double exchangeRate = 1.0;
+  DateTime? _existingCreatedAt;
+  List<SharedTransactionAuditEntry> _auditHistory = const [];
+  bool _isHistoryExpanded = false;
 
   @override
   void initState() {
@@ -892,6 +895,8 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
             ? tx.totalAmount.toInt().toString()
             : tx.totalAmount.toStringAsFixed(2);
 
+        _existingCreatedAt = tx.createdAt;
+        _auditHistory = tx.updateHistory ?? const [];
         titleController.text = tx.title;
         selectedDate = tx.date;
         paidBy = tx.paidByName;
@@ -1077,15 +1082,20 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
       paidByName: paidBy,
       splitType: splitMode.toUpperCase(),
       splitDetails: splitDetails,
+      updateHistory: _auditHistory,
       isSettlement: false,
       date: selectedDate,
-      createdAt: now,
+      createdAt: _existingCreatedAt ?? now,
       updatedAt: now,
     );
 
     try {
       if (widget.expenseId != null) {
-        await _ledgerService.updateSharedTransaction(tx);
+        await _ledgerService.updateSharedTransaction(
+          tx,
+          actorId: user.uid,
+          actorName: currentUserName,
+        );
       } else {
         await _ledgerService.addSharedTransaction(tx);
       }
@@ -1105,6 +1115,131 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
       }
     }
   }
+
+
+  String _formatParticipantLabel(String idOrName) {
+    final match = participants.cast<SplitParticipant?>().firstWhere(
+      (p) =>
+          p != null &&
+          (p.id == idOrName ||
+              p.name.trim().toLowerCase() == idOrName.trim().toLowerCase()),
+      orElse: () => null,
+    );
+    return match?.name ?? idOrName;
+  }
+
+  String _formatAuditTimestamp(DateTime dt) {
+    final local = dt.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute';
+  }
+
+  Widget _buildAuditHistoryCard() {
+    final colors = context.colors;
+    final symbol = CurrencyConstants.getSymbol(selectedCurrency);
+
+    return _buildCardContainer([
+      InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => setState(() => _isHistoryExpanded = !_isHistoryExpanded),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Edit History (${_auditHistory.length})',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: colors.textPrimary,
+                ),
+              ),
+              Icon(
+                _isHistoryExpanded
+                    ? Icons.keyboard_arrow_up
+                    : Icons.keyboard_arrow_down,
+                color: colors.textSecondary,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (_isHistoryExpanded) ...[
+        _buildDivider(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: List.generate(_auditHistory.length, (index) {
+              final entry = _auditHistory[index];
+              final splitSummary = entry.splits.entries
+                  .map(
+                    (e) =>
+                        '${_formatParticipantLabel(e.key)}: $symbol${e.value.toStringAsFixed(2)}',
+                  )
+                  .join(' · ');
+
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: index < _auditHistory.length - 1 ? 12 : 0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${entry.action == 'created' ? 'Created' : 'Edited'} by ${entry.byName}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '$symbol${entry.amount.toStringAsFixed(2)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.hero,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatAuditTimestamp(entry.at),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    if (splitSummary.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        splitSummary,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    ]);
+  }
+
 
   Future<bool> _onWillPop() async {
     final hasInput =
@@ -1477,6 +1612,12 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
 
                 // 5. Participants Breakdown List
                 _buildSplitBreakdown(),
+
+                // 5b. Read-only Expandable Edit History (only when multiple entries exist)
+                if (_auditHistory.length > 1) ...[
+                  const SizedBox(height: 16),
+                  _buildAuditHistoryCard(),
+                ],
 
                 // 6. Save Action Button
                 Padding(

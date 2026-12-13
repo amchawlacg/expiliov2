@@ -103,6 +103,7 @@ class _IndividualLedgerDetailScreenState
   String _currentUserId = '';
   List<SharedTransactionModel> _allTransactions = [];
   double _netBalance = 0.0;
+  bool _hasMarkedInitialSeen = false;
 
   String _currentContactName = "";
   int? _currentAvatarId;
@@ -190,6 +191,36 @@ class _IndividualLedgerDetailScreenState
       _netBalance = balance;
       _isLoading = false;
     });
+
+    if (!_hasMarkedInitialSeen) {
+      _hasMarkedInitialSeen = true;
+      unawaited(_markContactSeen(txs));
+    }
+  }
+
+  Future<void> _markContactSeen(List<SharedTransactionModel> txs) async {
+    if (widget.contactId.isEmpty) return;
+
+    DateTime latestSeen = DateTime.now().toUtc();
+    for (final tx in txs) {
+      for (final candidate in [tx.updatedAt, tx.createdAt, tx.date]) {
+        if (candidate.isAfter(latestSeen)) {
+          latestSeen = candidate;
+        }
+      }
+    }
+
+    final contact = await _ledgerService.getContactById(widget.contactId);
+    final prevSeen = contact?.lastSeenAt;
+    if (prevSeen != null && !latestSeen.isAfter(prevSeen)) {
+      return;
+    }
+
+    await DatabaseHelper.instance.updateContactLastSeenAt(
+      contactId: widget.contactId,
+      lastSeenAt: latestSeen,
+    );
+    unawaited(SyncService().processSyncQueue());
   }
 
   @override

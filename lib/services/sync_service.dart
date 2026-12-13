@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:expilio_v2/services/websocket_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -384,6 +385,7 @@ class SyncService {
       'user_id': currentUserId,
       'contact_user_id': contactUserId,
       'cleared_at': payloadMap['cleared_at'],
+      'last_seen_at': payloadMap['last_seen_at'],
     });
 
     appLog('🟡 [SYNC] Pushing contact update: $bodyData');
@@ -1232,11 +1234,11 @@ class SyncService {
       switch (syncType) {
         case 'groups':
         case 'group_members':
+          appLog('🎯 [SYNC] Targeted pull -> groups only (syncType: $syncType)');
           await pullRemoteGroups(userId);
-          await pullRemoteSharedTransactions(userId);
           break;
         case 'shared_transactions':
-          await pullRemoteGroups(userId);
+          appLog('🎯 [SYNC] Targeted pull -> shared_transactions only');
           await pullRemoteSharedTransactions(userId);
           break;
         case 'transactions':
@@ -1304,6 +1306,11 @@ class SyncService {
     }
 
     if (_isPulling || _isRunningTargetedPull) return;
+
+    if (WebSocketService.instance.isConnected) {
+      appLog('⏭️ [SYNC] Skipping /ledger-check (WebSocket connected).');
+      return;
+    }
 
     final now = DateTime.now();
     if (_lastLedgerCheckAt != null &&
