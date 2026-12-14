@@ -333,8 +333,7 @@ class DatabaseHelper {
     final String id = transaction.id ?? const Uuid().v4();
     final finalTransaction = transaction.copyWith(id: id);
 
-    print("the next expected transaction id is " + id);
-
+    
     return await db.transaction((txn) async {
       await txn.insert('transactions', finalTransaction.toMap());
       await _enqueueSyncAction(
@@ -344,7 +343,7 @@ class DatabaseHelper {
         action: 'CREATE',
         payload: finalTransaction.toMap(),
       );
-      print("the id changed to " + id);
+      
       return id;
     });
   }
@@ -1810,10 +1809,6 @@ class DatabaseHelper {
           limit: 1,
         );
 
-        debugPrint(
-          '[AUDIT-RAW-DB] tx=${transaction.id} rows=${existingRows.length} raw=${existingRows.isNotEmpty ? existingRows.first['update_history'] : null}',
-        );
-
         final previousHistory = existingRows.isNotEmpty
             ? SharedTransactionModel.parseHistory(
                 existingRows.first['update_history'],
@@ -1834,18 +1829,6 @@ class DatabaseHelper {
             splits: transaction.splitDetails ?? const {},
           ),
         ];
-
-        debugPrint(
-          '[AUDIT] tx=${transaction.id} '
-          'prevLastBy=${prevLastEntry?.byName ?? "none"} '
-          'newLastBy=$actorName '
-          'prevAmount=${prevLastEntry?.amount} '
-          'newAmount=${transaction.totalAmount} '
-          'prevCount=${previousHistory.length} '
-          'prev=${previousHistory.map((e) => '${e.action}:${e.byName}:${e.amount}').toList()} '
-          'newCount=${history.length} '
-          'new=${history.map((e) => '${e.action}:${e.byName}:${e.amount}').toList()}',
-        );
 
         finalTx = transaction.copyWith(updateHistory: history);
       }

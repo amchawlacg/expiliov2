@@ -49,8 +49,43 @@ class SyncService {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   bool _isSyncing = false;
+  final Map<String, DateTime> _recentlyPushedAt = {};
   // Base URL for your API backend
   final String _baseUrl = EnvConfig.baseUrl;
+
+  void _markRecentlyPushed(String entityType, String entityId) {
+    if (entityId.isEmpty) return;
+    _recentlyPushedAt['$entityType:$entityId'] = DateTime.now();
+  }
+
+  bool _wasRecentlyPushedByThisDevice(String? entity, String? entityId) {
+    if (entity == null ||
+        entity.isEmpty ||
+        entityId == null ||
+        entityId.isEmpty) {
+      return false;
+    }
+
+    final normalizedEntity = switch (entity) {
+      'group_members' => 'group_member',
+      'groups' => 'group',
+      'shared_transactions' => 'shared_transaction',
+      'contacts' => 'contact',
+      'transactions' => 'transaction',
+      'attachments' => 'attachment',
+      _ => entity,
+    };
+
+    final key = '$normalizedEntity:$entityId';
+    final pushedAt = _recentlyPushedAt[key];
+    if (pushedAt == null) return false;
+
+    if (DateTime.now().difference(pushedAt) < const Duration(seconds: 10)) {
+      return true;
+    }
+    _recentlyPushedAt.remove(key);
+    return false;
+  }
 
   /// Call this on app startup (e.g. in main.dart) to listen for network restored events
   void initializeAutoSync() {
@@ -245,19 +280,24 @@ class SyncService {
         return await _processAttachmentSync(item);
 
       case 'shared_transaction':
+        _markRecentlyPushed('shared_transaction', item.entityId);
         return await _processSharedTransactionSync(item);
 
       case 'transaction':
+        _markRecentlyPushed('transaction', item.entityId);
         return await _processTransactionSync(item);
 
       case 'group':
         // Routed safely to the group sync handler
+        _markRecentlyPushed('group', item.entityId);
         return await _processGroupSync(item);
 
       case 'contact':
+        _markRecentlyPushed('contact', item.entityId);
         return await _processContactSync(item);
 
       case 'group_member':
+        _markRecentlyPushed('group_member', item.entityId);
         return await _processGroupMemberSync(item);
 
       case 'user_profile': // <-- ADD THIS
@@ -359,8 +399,8 @@ class SyncService {
     final Map<String, dynamic> payloadMap = item.payload is String
         ? jsonDecode(item.payload as String)
         : (item.payload is Map
-            ? Map<String, dynamic>.from(item.payload as Map)
-            : <String, dynamic>{});
+              ? Map<String, dynamic>.from(item.payload as Map)
+              : <String, dynamic>{});
 
     String? currentUserId = FirebaseAuth.instance.currentUser?.uid;
     if (currentUserId == null || currentUserId.isEmpty) {
@@ -409,10 +449,7 @@ class SyncService {
     appLog('🟡 [SYNC] Pushing contact update: $bodyData');
     final response = await http.post(
       Uri.parse('$_baseUrl/contacts'),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-User-Id': currentUserId,
-      },
+      headers: {'Content-Type': 'application/json', 'X-User-Id': currentUserId},
       body: bodyData,
     );
     appLog('🔵 [SYNC] Contact response code: ${response.statusCode}');
@@ -443,6 +480,7 @@ class SyncService {
 
     return response.statusCode == 200 || response.statusCode == 201;
   }
+
   /// Dispatches updated AI credit usage to your REST backend
   Future<bool> _processAiCreditsSync(SyncQueueItem item) async {
     final headers = {'Content-Type': 'application/json'};
@@ -516,7 +554,7 @@ class SyncService {
       unawaited(processSyncQueue());
     }
   }
-  
+
   /// Handles outgoing Groups (Create, Update, Delete)
   Future<bool> _processGroupSync(SyncQueueItem item) async {
     final headers = {'Content-Type': 'application/json'};
@@ -549,7 +587,7 @@ class SyncService {
         return response.statusCode == 200 ||
             response.statusCode == 204 ||
             response.statusCode == 404;
-            
+
       case 'EXIT':
         final bodyData = item.payload is String
             ? item.payload as String
@@ -565,7 +603,6 @@ class SyncService {
         return response.statusCode == 200 ||
             response.statusCode == 204 ||
             response.statusCode == 404;
-      
 
       default:
         return false;
@@ -958,7 +995,7 @@ class SyncService {
 
       // 4. User profile, plan & quotas (isolated)
       try {
-        await pullRemoteUserProfile(userId);
+        await pullRemoteUserProfile(userId, notifyListeners: false);
       } catch (e, stack) {
         debugPrint('❌ [SYNC] User profile hydration error: $e\n$stack');
       }
@@ -1112,7 +1149,8 @@ class SyncService {
         final db = await _database.database;
         final rows = await db.query(
           'attachments',
-          where: 'is_deleted = 0 AND (local_thumbnail_path IS NULL OR local_thumbnail_path = \'\')',
+          where:
+              'is_deleted = 0 AND (local_thumbnail_path IS NULL OR local_thumbnail_path = \'\')',
         );
         if (rows.isEmpty) return;
         final missing = rows.map((r) => AttachmentModel.fromMap(r)).toList();
@@ -1213,9 +1251,8 @@ class SyncService {
             : const [];
         final members = rawMembers
             .map(
-              (m) => GroupMemberModel.fromMap(
-                Map<String, dynamic>.from(m as Map),
-              ),
+              (m) =>
+                  GroupMemberModel.fromMap(Map<String, dynamic>.from(m as Map)),
             )
             .toList();
         return GroupModel.fromMap(map, members: members);
@@ -1250,7 +1287,9 @@ class SyncService {
       switch (syncType) {
         case 'groups':
         case 'group_members':
-          appLog('🎯 [SYNC] Targeted pull -> groups only (syncType: $syncType)');
+          appLog(
+            '🎯 [SYNC] Targeted pull -> groups only (syncType: $syncType)',
+          );
           await pullRemoteGroups(userId);
           break;
         case 'shared_transactions':
@@ -1267,7 +1306,7 @@ class SyncService {
           await pullRemoteContacts(userId);
           break;
         case 'profile':
-          await pullRemoteUserProfile(userId);
+          await pullRemoteUserProfile(userId, notifyListeners: false);
           break;
         default:
           await pullRemoteGroups(userId);
@@ -1291,7 +1330,9 @@ class SyncService {
     if (userId == null || userId.isEmpty) return;
 
     final syncType = data['sync_type']?.toString();
-    appLog('📩 [SYNC] Received FCM SYNC_DATA (sync_type: ${syncType ?? 'all'})');
+    appLog(
+      '📩 [SYNC] Received FCM SYNC_DATA (sync_type: ${syncType ?? 'all'})',
+    );
 
     await _runTargetedPull(userId, syncType);
   }
@@ -1303,7 +1344,21 @@ class SyncService {
 
     final entity = message['entity']?.toString();
     final eventName = message['event']?.toString() ?? 'unknown';
+    final dataMap = message['data'] is Map ? message['data'] as Map : null;
+    final recordId =
+        (message['entity_id'] ??
+                message['id'] ??
+                dataMap?['id'] ??
+                dataMap?['group_id'] ??
+                '')
+            .toString();
+
     appLog('⚡ [WS-SYNC] Received $eventName (entity: ${entity ?? 'all'})');
+
+    if (_wasRecentlyPushedByThisDevice(entity, recordId)) {
+      appLog('⏭️ [WS-SYNC] Skipping pull for self-pushed $entity:$recordId');
+      return;
+    }
 
     await _runTargetedPull(userId, entity);
   }
@@ -1373,8 +1428,7 @@ class SyncService {
           contactsFp.isNotEmpty &&
           _lastLedgerFingerprints['contacts'] != contactsFp;
       final bool groupsChanged =
-          groupsFp.isNotEmpty &&
-          _lastLedgerFingerprints['groups'] != groupsFp;
+          groupsFp.isNotEmpty && _lastLedgerFingerprints['groups'] != groupsFp;
       final bool sharedChanged =
           sharedFp.isNotEmpty &&
           _lastLedgerFingerprints['shared_transactions'] != sharedFp;
@@ -1478,7 +1532,10 @@ class SyncService {
     }
   }
 
-Future<void> pullRemoteUserProfile(String userId) async {
+  Future<void> pullRemoteUserProfile(
+    String userId, {
+    bool notifyListeners = true,
+  }) async {
     try {
       final res = await http.get(
         Uri.parse('$_baseUrl/users/profile?user_id=$userId'),
@@ -1554,7 +1611,9 @@ Future<void> pullRemoteUserProfile(String userId) async {
           );
 
           SubscriptionService.instance.activePlanNotifier.value = remotePlan;
-          onDataChanged.value++;
+          if (notifyListeners) {
+            onDataChanged.value++;
+          }
 
           debugPrint(
             "✅ [SYNC] Downloaded user profile locally: $displayName (plan: $remotePlan, storage: ${remoteStorageUsed ?? 0.0}MB / ${remoteStorageLimit ?? 100.0}MB)",
@@ -1599,7 +1658,7 @@ Future<void> pullRemoteUserProfile(String userId) async {
     await pullRemoteUserProfile(userId);
   }
 
-Future<void> ensureUserProfileOnSignIn({
+  Future<void> ensureUserProfileOnSignIn({
     required String userId,
     String? email,
     String? displayName,
@@ -1614,7 +1673,9 @@ Future<void> ensureUserProfileOnSignIn({
     }
 
     _ensuringProfileUids.add(cleanUid);
-    debugPrint('🚀 [PROFILE-SYNC] ensureUserProfileOnSignIn called for: $cleanUid');
+    debugPrint(
+      '🚀 [PROFILE-SYNC] ensureUserProfileOnSignIn called for: $cleanUid',
+    );
 
     try {
       final uri = Uri.parse(
@@ -1628,7 +1689,8 @@ Future<void> ensureUserProfileOnSignIn({
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         await DatabaseHelper.instance.updateActiveUserProfile(
-          displayName: (data['display_name'] as String?) ?? displayName ?? 'User',
+          displayName:
+              (data['display_name'] as String?) ?? displayName ?? 'User',
           avatarId: (data['avatar_id'] as int?) ?? avatarId,
           userId: cleanUid,
         );
@@ -1646,10 +1708,11 @@ Future<void> ensureUserProfileOnSignIn({
         debugPrint('📦 [PROFILE-SYNC] processSyncQueue result: $queueResult');
       }
     } catch (e, stack) {
-      debugPrint('❌ [PROFILE-SYNC] ensureUserProfileOnSignIn error: $e\n$stack');
+      debugPrint(
+        '❌ [PROFILE-SYNC] ensureUserProfileOnSignIn error: $e\n$stack',
+      );
     } finally {
       _ensuringProfileUids.remove(cleanUid);
     }
   }
-
 }
