@@ -14,6 +14,7 @@ import '../services/sync_service.dart';
 import '../widgets/app_alert_dialog.dart';
 import '../widgets/app_snackbar.dart';
 import '../services/sync_service.dart';
+import '../screens/connect_user_screen.dart';
 import '../screens/ledger_individual_screen.dart';
 
 import '../constants/currency_constants.dart';
@@ -1598,38 +1599,26 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
       );
       await _loadInitialData();
     } else {
-      final shouldAdd = await AppAlertDialog.show(
+      final shouldConnect = await AppAlertDialog.show(
         context,
-        title: "Add to Contacts?",
+        title: "Connect with ${member.displayName}?",
         message:
-            "Would you like to save ${member.displayName} to your personal contacts to track direct 1-on-1 expenses?",
-        confirmText: "Add Contact",
+            "You need to connect with ${member.displayName} using their share code before logging 1-on-1 expenses.",
+        confirmText: "Connect User",
         cancelText: "Not Now",
         isDestructive: false,
       );
 
-      if (shouldAdd == true && mounted) {
-        try {
-          await _ledgerService.addContactFromGroupMember(
-            userId: member.userId,
-            displayName: member.displayName,
-          );
+      if (shouldConnect == true && mounted) {
+        final connected = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => const ConnectUserScreen(),
+          ),
+        );
 
+        if (connected == true && mounted) {
+          SyncService.onDataChanged.value++;
           await _loadInitialData();
-
-          if (mounted) {
-            context.showSnackBar(
-              "${member.displayName} added to contacts",
-              type: SnackBarType.success,
-            );
-          }
-        } catch (e) {
-          if (mounted) {
-            context.showSnackBar(
-              "Failed to add contact: $e",
-              type: SnackBarType.error,
-            );
-          }
         }
       }
     }

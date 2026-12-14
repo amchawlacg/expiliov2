@@ -146,10 +146,23 @@ class _EditContactScreenState extends State<EditContactScreen> {
       return;
     }
 
+    final latestContact = _currentContact.id != null
+        ? await _ledgerService.getContactById(_currentContact.id!)
+        : null;
+    if (latestContact == null) {
+      if (mounted) {
+        context.showSnackBar(
+          "You need to connect again to this contact.",
+          type: SnackBarType.info,
+        );
+      }
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     try {
-      final updatedContact = _currentContact.copyWith(
+      final updatedContact = latestContact.copyWith(
         customNickname: updatedNickname,
         avatarId: _selectedAvatarId,
         updatedAt: DateTime.now(),

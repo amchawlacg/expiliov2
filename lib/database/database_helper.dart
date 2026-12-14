@@ -1631,9 +1631,8 @@ class DatabaseHelper {
     final DateTime now = DateTime.now().toUtc();
 
     final List<SharedTransactionAuditEntry> history =
-        transaction.updateHistory != null &&
-            transaction.updateHistory!.isNotEmpty
-        ? List<SharedTransactionAuditEntry>.from(transaction.updateHistory!)
+        transaction.updateHistory.isNotEmpty
+        ? List<SharedTransactionAuditEntry>.from(transaction.updateHistory)
         : [
             SharedTransactionAuditEntry(
               action: 'created',
@@ -1811,13 +1810,21 @@ class DatabaseHelper {
           limit: 1,
         );
 
+        debugPrint(
+          '[AUDIT-RAW-DB] tx=${transaction.id} rows=${existingRows.length} raw=${existingRows.isNotEmpty ? existingRows.first['update_history'] : null}',
+        );
+
+        final previousHistory = existingRows.isNotEmpty
+            ? SharedTransactionModel.parseHistory(
+                existingRows.first['update_history'],
+              )
+            : <SharedTransactionAuditEntry>[];
+
+        final prevLastEntry =
+            previousHistory.isNotEmpty ? previousHistory.last : null;
+
         final List<SharedTransactionAuditEntry> history = [
-          ...(transaction.updateHistory ??
-              (existingRows.isNotEmpty
-                  ? SharedTransactionModel.parseHistory(
-                      existingRows.first['update_history'],
-                    )
-                  : <SharedTransactionAuditEntry>[])),
+          ...previousHistory,
           SharedTransactionAuditEntry(
             action: 'edited',
             byId: actorId,
@@ -1827,6 +1834,18 @@ class DatabaseHelper {
             splits: transaction.splitDetails ?? const {},
           ),
         ];
+
+        debugPrint(
+          '[AUDIT] tx=${transaction.id} '
+          'prevLastBy=${prevLastEntry?.byName ?? "none"} '
+          'newLastBy=$actorName '
+          'prevAmount=${prevLastEntry?.amount} '
+          'newAmount=${transaction.totalAmount} '
+          'prevCount=${previousHistory.length} '
+          'prev=${previousHistory.map((e) => '${e.action}:${e.byName}:${e.amount}').toList()} '
+          'newCount=${history.length} '
+          'new=${history.map((e) => '${e.action}:${e.byName}:${e.amount}').toList()}',
+        );
 
         finalTx = transaction.copyWith(updateHistory: history);
       }
@@ -1851,7 +1870,8 @@ class DatabaseHelper {
       return rows;
     });
   }
-
+  
+  
   /// Deletes a shared transaction and enqueues the sync action.
   Future<int> deleteSharedTransaction(String id) async {
     final db = await instance.database;
@@ -1945,26 +1965,54 @@ class DatabaseHelper {
     });
   }
 
-  /// Bulk insert/update shared transactions from the cloud without triggering sync_queue
+  /// Bulk insert/update shared transactions from the cloud without triggering sync_queue,
+  /// merging and preserving any local audit history entries.
   Future<void> hydrateSharedTransactionsFromRemote(
     List<SharedTransactionModel> transactions,
   ) async {
     final db = await database;
     await db.transaction((txn) async {
-      final batch = txn.batch();
-
       for (final tx in transactions) {
-        batch.insert(
+        SharedTransactionModel mergedTx = tx;
+
+        if (tx.id != null && tx.id!.isNotEmpty) {
+          final existingRows = await txn.query(
+            'shared_transactions',
+            columns: ['update_history'],
+            where: 'id = ?',
+            whereArgs: [tx.id],
+            limit: 1,
+          );
+
+          if (existingRows.isNotEmpty) {
+            final localHistory = SharedTransactionModel.parseHistory(
+              existingRows.first['update_history'],
+            );
+            final remoteHistory = tx.updateHistory;
+
+            final Map<String, SharedTransactionAuditEntry> mergedByKey = {};
+            for (final entry in [...localHistory, ...remoteHistory]) {
+              final key =
+                  '${entry.action}|${entry.byId}|${entry.at.toUtc().toIso8601String()}|${entry.amount}';
+              mergedByKey[key] = entry;
+            }
+
+            final mergedHistory = mergedByKey.values.toList()
+              ..sort((a, b) => a.at.compareTo(b.at));
+
+            mergedTx = tx.copyWith(updateHistory: mergedHistory);
+          }
+        }
+
+        await txn.insert(
           'shared_transactions',
-          tx.toMap(),
+          mergedTx.toMap(),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
-
-      await batch.commit(noResult: true);
     });
   }
-
+  
   /// Bulk insert/update groups and their members from the cloud without triggering sync_queue
   Future<void> hydrateGroupsFromRemote(List<GroupModel> groups) async {
     final db = await database;

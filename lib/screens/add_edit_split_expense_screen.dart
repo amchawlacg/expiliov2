@@ -56,6 +56,7 @@ class AddEditSplitExpenseScreen extends StatefulWidget {
   final List<AttachmentModel>? initialAttachments;
   final List<GroupMemberModel>? groupMembers;
   final SharedTransactionModel? draftTransaction; // 👈 Add this
+  final bool isReadOnly;
 
   const AddEditSplitExpenseScreen({
     super.key,
@@ -67,6 +68,7 @@ class AddEditSplitExpenseScreen extends StatefulWidget {
     this.initialAttachments,
     this.groupMembers,
     this.draftTransaction, // 👈 Add this
+    this.isReadOnly = false,
   });
 
   @override
@@ -263,52 +265,52 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
   }
 
   Future<double> _fetchRateForCurrency(String code) async {
-  final db = await DatabaseHelper.instance.database;
-  final currencyData = await db.query(
-    'currencies',
-    where: 'code = ?',
-    whereArgs: [code],
-    limit: 1,
-  );
+    final db = await DatabaseHelper.instance.database;
+    final currencyData = await db.query(
+      'currencies',
+      where: 'code = ?',
+      whereArgs: [code],
+      limit: 1,
+    );
 
-  return currencyData.isNotEmpty
-      ? (currencyData.first['rate_to_base'] as num).toDouble()
-      : CurrencyConstants.getDefaultExchangeRate(code);
-}
-
-Future<void> _onCurrencyChanged(String newCurrency) async {
-  setState(() {
-    selectedCurrency = newCurrency;
-  });
-
-  final rate = await _fetchRateForCurrency(newCurrency);
-
-  if (mounted) {
-    setState(() {
-      exchangeRate = rate;
-      exchangeRateController.text = rate.toString();
-    });
+    return currencyData.isNotEmpty
+        ? (currencyData.first['rate_to_base'] as num).toDouble()
+        : CurrencyConstants.getDefaultExchangeRate(code);
   }
-}
+
+  Future<void> _onCurrencyChanged(String newCurrency) async {
+    setState(() {
+      selectedCurrency = newCurrency;
+    });
+
+    final rate = await _fetchRateForCurrency(newCurrency);
+
+    if (mounted) {
+      setState(() {
+        exchangeRate = rate;
+        exchangeRateController.text = rate.toString();
+      });
+    }
+  }
 
   Future<void> _loadBaseCurrency() async {
-  final raw = await PreferencesService.getBaseCurrency();
-  final code = raw.split(' ').first.trim();
-  if (!mounted) return;
+    final raw = await PreferencesService.getBaseCurrency();
+    final code = raw.split(' ').first.trim();
+    if (!mounted) return;
 
-  final resolvedCode = code.isEmpty ? "USD" : code;
-  final rate = await _fetchRateForCurrency(resolvedCode);
-  if (!mounted) return;
+    final resolvedCode = code.isEmpty ? "USD" : code;
+    final rate = await _fetchRateForCurrency(resolvedCode);
+    if (!mounted) return;
 
-  setState(() {
-    baseCurrencyCode = resolvedCode;
-    if (widget.expenseId == null && widget.draftTransaction == null) {
-      selectedCurrency = resolvedCode;
-      exchangeRate = rate;
-      exchangeRateController.text = rate.toString();
-    }
-  });
-}
+    setState(() {
+      baseCurrencyCode = resolvedCode;
+      if (widget.expenseId == null && widget.draftTransaction == null) {
+        selectedCurrency = resolvedCode;
+        exchangeRate = rate;
+        exchangeRateController.text = rate.toString();
+      }
+    });
+  }
 
   double get _totalEnteredAmount =>
       double.tryParse(amountController.text.trim()) ?? 0.0;
@@ -497,18 +499,21 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
 
                             return Expanded(
                               child: TactileWrapper(
-                                enableHaptics: true,
-                                onTap: () {
-                                  setState(() {
-                                    splitMode = mode;
-                                    _manuallyEditedParticipantIds.clear();
-                                    for (var c
-                                        in _participantControllers.values) {
-                                      c.clear();
-                                    }
-                                  });
-                                  _recalculateAutoDistribution();
-                                },
+                                enableHaptics: !widget.isReadOnly,
+                                onTap: widget.isReadOnly
+                                    ? null
+                                    : () {
+                                        setState(() {
+                                          splitMode = mode;
+                                          _manuallyEditedParticipantIds.clear();
+                                          for (var c
+                                              in _participantControllers
+                                                  .values) {
+                                            c.clear();
+                                          }
+                                        });
+                                        _recalculateAutoDistribution();
+                                      },
                                 builder: (context, isActive) => Container(
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
@@ -583,7 +588,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
           () => TextEditingController(),
         );
 
-        final isEqualMode = splitMode == "equal";
+        final isEqualMode = splitMode == "equal" || widget.isReadOnly;
         final isPercentageMode = splitMode == "percentage";
 
         return Padding(
@@ -867,20 +872,20 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
       },
     );
   }
-  
+
   Future<void> _selectDate() async {
-  await showDateWheelPicker(
-    context,
-    initialDate: selectedDate,
-    firstYear: 2000,
-    lastYear: 2100,
-    onDateChanged: (picked) {
-      if (mounted) {
-        setState(() => selectedDate = picked);
-      }
-    },
-  );
-}
+    await showDateWheelPicker(
+      context,
+      initialDate: selectedDate,
+      firstYear: 2000,
+      lastYear: 2100,
+      onDateChanged: (picked) {
+        if (mounted) {
+          setState(() => selectedDate = picked);
+        }
+      },
+    );
+  }
 
   Future<void> _loadExistingExpense() async {
     try {
@@ -943,6 +948,8 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
   }
 
   Future<void> _saveSplitExpense() async {
+    if (widget.isReadOnly) return;
+
     // 1. Authenticate user matching personal transaction screen
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
@@ -1116,7 +1123,6 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
     }
   }
 
-
   String _formatParticipantLabel(String idOrName) {
     final match = participants.cast<SplitParticipant?>().firstWhere(
       (p) =>
@@ -1151,7 +1157,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Edit History (${_auditHistory.length})',
+                'Edit History',// (${_auditHistory.length})',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
@@ -1240,7 +1246,6 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
     ]);
   }
 
-
   Future<bool> _onWillPop() async {
     final hasInput =
         amountController.text.trim().isNotEmpty ||
@@ -1280,7 +1285,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
         backgroundColor: colors.background,
         body: SafeArea(
           child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
+            physics: const ClampingScrollPhysics(),
             padding: const EdgeInsets.only(top: 14, bottom: 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1320,7 +1325,7 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
                             ),
                           ),
                         ),
-                        if (widget.expenseId != null)
+                        if (widget.expenseId != null && !widget.isReadOnly)
                           TactileWrapper(
                             enableHaptics: true,
                             onTap: () async {
@@ -1334,12 +1339,12 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
                                 isDestructive: true,
                               );
                               if (confirmed == true && mounted) {
-                                  try {
-                                    await _ledgerService.deleteSharedTransaction(
-                                      widget.expenseId!,
-                                    );
-                                    unawaited(SyncService().processSyncQueue());
-                                    HapticFeedback.lightImpact();
+                                try {
+                                  await _ledgerService.deleteSharedTransaction(
+                                    widget.expenseId!,
+                                  );
+                                  unawaited(SyncService().processSyncQueue());
+                                  HapticFeedback.lightImpact();
                                   if (mounted) {
                                     Navigator.pop(context, true);
                                   }
@@ -1393,7 +1398,9 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             GestureDetector(
-                              onTap: () {
+                              onTap: widget.isReadOnly
+                                  ? null
+                                  : () {
                                 _showPicker(
                                   CurrencyConstants.supportedCurrencies,
                                   (val) async => await _onCurrencyChanged(val),
@@ -1421,6 +1428,10 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
                               child: IntrinsicWidth(
                                 child: TextField(
                                   controller: amountController,
+                                  readOnly: widget.isReadOnly,
+                                  showCursor: !widget.isReadOnly,
+                                  enableInteractiveSelection:
+                                      !widget.isReadOnly,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
@@ -1460,121 +1471,133 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
                 const SizedBox(height: 12),
 
                 // 3. Primary Fields Card
-                _buildCardContainer([
-                  TransactionInputTile(
-                    controller: titleController,
-                    hintText: "Description or Title",
-                    svgAssetPath: 'assets/icons/addtransaction/merchant.svg',
-                  ),
-                  _buildDivider(),
-                  TransactionOptionTile(
-                    svgAssetPath: 'assets/icons/addtransaction/profile.svg',
-                    title: "Paid By",
-                    value: paidBy,
-                    onTap: () {
-                      _showPicker(
-                        participants.map((p) => p.name).toList(),
-                        (val) => setState(() => paidBy = val),
-                        currentSelected: paidBy,
-                        title: "Who Paid?",
-                      );
-                    },
-                  ),
-                  _buildDivider(),
-                  TransactionOptionTile(
-                    svgAssetPath: 'assets/icons/addtransaction/date.svg',
-                    title: "Date",
-                    value:
-                        "${selectedDate.day}/${selectedDate.month}/${selectedDate.year}",
-                    onTap: _selectDate,
-                  ),
-                  if (selectedCurrency != baseCurrencyCode) ...[
-                    _buildDivider(),
-                    TransactionOptionTile(
-                      svgAssetPath: 'assets/icons/addtransaction/exchange.svg',
-                      title:
-                          "Exchange Rate (1 $selectedCurrency = $baseCurrencyCode)",
-                      value: exchangeRateController.text,
-                      onTap: () async {
-                        final updatedRate =
-                            await CustomExchangeRateDialog.show(
-                              context,
-                              initialRate: exchangeRateController.text,
-                              sourceCurrency: selectedCurrency,
-                              baseCurrency: baseCurrencyCode,
-                            );
+                IgnorePointer(
+                  ignoring: widget.isReadOnly,
+                  child: Opacity(
+                    opacity: widget.isReadOnly ? 0.65 : 1.0,
+                    child: _buildCardContainer([
+                      TransactionInputTile(
+                        controller: titleController,
+                        readOnly: widget.isReadOnly,
+                        hintText: "Description or Title",
+                        svgAssetPath:
+                            'assets/icons/addtransaction/merchant.svg',
+                      ),
+                      _buildDivider(),
+                      TransactionOptionTile(
+                        svgAssetPath: 'assets/icons/addtransaction/profile.svg',
+                        title: "Paid By",
+                        value: paidBy,
+                        onTap: () {
+                          _showPicker(
+                            participants.map((p) => p.name).toList(),
+                            (val) => setState(() => paidBy = val),
+                            currentSelected: paidBy,
+                            title: "Who Paid?",
+                          );
+                        },
+                      ),
+                      _buildDivider(),
+                      TransactionOptionTile(
+                        svgAssetPath: 'assets/icons/addtransaction/date.svg',
+                        title: "Date",
+                        value:
+                            "${selectedDate.day}/${selectedDate.month}/${selectedDate.year}",
+                        onTap: _selectDate,
+                      ),
+                      if (selectedCurrency != baseCurrencyCode) ...[
+                        _buildDivider(),
+                        TransactionOptionTile(
+                          svgAssetPath:
+                              'assets/icons/addtransaction/exchange.svg',
+                          title:
+                              "Exchange Rate (1 $selectedCurrency = $baseCurrencyCode)",
+                          value: exchangeRateController.text,
+                          onTap: () async {
+                            final updatedRate =
+                                await CustomExchangeRateDialog.show(
+                                  context,
+                                  initialRate: exchangeRateController.text,
+                                  sourceCurrency: selectedCurrency,
+                                  baseCurrency: baseCurrencyCode,
+                                );
 
-                        if (updatedRate != null && mounted) {
-                          setState(() {
-                            exchangeRateController.text = updatedRate;
-                            exchangeRate =
-                                double.tryParse(updatedRate) ?? exchangeRate;
-                          });
-                        }
-                      },
-                    ),
-                  ],
-                  _buildDivider(),
-                  TransactionOptionTile(
-                    svgAssetPath: 'assets/icons/addtransaction/invoice.svg',
-                    title: "Receipt / Invoice",
-                    trailingWidget: attachments.isNotEmpty
-                        ? Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              AttachmentThumbnailView(
-                                attachment: attachments.first,
-                                size: 34,
-                                borderRadius: 6,
-                              ),
-                              if (attachments.length > 1)
-                                Positioned(
-                                  right: -4,
-                                  bottom: -4,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colors.hero,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      "+${attachments.length - 1}",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                            if (updatedRate != null && mounted) {
+                              setState(() {
+                                exchangeRateController.text = updatedRate;
+                                exchangeRate =
+                                    double.tryParse(updatedRate) ??
+                                    exchangeRate;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                      _buildDivider(),
+                      TransactionOptionTile(
+                        svgAssetPath: 'assets/icons/addtransaction/invoice.svg',
+                        title: "Receipt / Invoice",
+                        trailingWidget: attachments.isNotEmpty
+                            ? Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  AttachmentThumbnailView(
+                                    attachment: attachments.first,
+                                    size: 34,
+                                    borderRadius: 6,
+                                  ),
+                                  if (attachments.length > 1)
+                                    Positioned(
+                                      right: -4,
+                                      bottom: -4,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.hero,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          "+${attachments.length - 1}",
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                ],
+                              )
+                            : Text(
+                                "Add",
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
                                 ),
-                            ],
-                          )
-                        : Text(
-                            "Add",
-                            style: TextStyle(
-                              color: colors.textSecondary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                    onTap: () {
-                      if (attachments.isEmpty) {
-                        _pickInvoice();
-                      } else {
-                        _openGallery();
-                      }
-                    },
+                              ),
+                        onTap: () {
+                          if (attachments.isEmpty) {
+                            _pickInvoice();
+                          } else {
+                            _openGallery();
+                          }
+                        },
+                      ),
+                      _buildDivider(),
+                      TransactionInputTile(
+                        controller: noteController,
+                        readOnly: widget.isReadOnly,
+                        hintText: "Add note",
+                        svgAssetPath: 'assets/icons/addtransaction/note.svg',
+                      ),
+                    ]),
                   ),
-                  _buildDivider(),
-                  TransactionInputTile(
-                    controller: noteController,
-                    hintText: "Add note",
-                    svgAssetPath: 'assets/icons/addtransaction/note.svg',
-                  ),
-                ]),
+                ),
 
                 const SizedBox(height: 16),
 
@@ -1621,19 +1644,22 @@ Future<void> _onCurrencyChanged(String newCurrency) async {
 
                 // 6. Save Action Button
                 Padding(
-                  padding: const EdgeInsets.only(top: 14, bottom: 14),
+                  padding: const EdgeInsets.only(top: 14, bottom: 56),
                   child: Center(
                     child: SizedBox(
                       width: 100,
                       height: 38,
                       child: TactileWrapper(
-                        onTap: _saveSplitExpense,
+                        enableHaptics: !widget.isReadOnly,
+                        onTap: widget.isReadOnly ? null : _saveSplitExpense,
                         builder: (context, isActive) => AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
                           curve: Curves.easeInOut,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isActive ? colors.heroLight : colors.hero,
+                            color: widget.isReadOnly
+                                ? colors.hero.withValues(alpha: 0.4)
+                                : (isActive ? colors.heroLight : colors.hero),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: const Text(

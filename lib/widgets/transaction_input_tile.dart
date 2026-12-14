@@ -7,6 +7,7 @@ class TransactionInputTile extends StatelessWidget {
   final IconData? icon;
   final String hintText;
   final TextEditingController controller;
+  final bool readOnly;
 
   const TransactionInputTile({
     super.key,
@@ -14,6 +15,7 @@ class TransactionInputTile extends StatelessWidget {
     this.icon,
     required this.hintText,
     required this.controller,
+    this.readOnly = false,
   });
 
   @override
@@ -50,6 +52,9 @@ class TransactionInputTile extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              readOnly: readOnly,
+              showCursor: !readOnly,
+              enableInteractiveSelection: !readOnly,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 14,

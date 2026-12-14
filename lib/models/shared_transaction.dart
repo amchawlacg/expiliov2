@@ -40,6 +40,12 @@ class SharedTransactionModel {
   }) : baseAmount = baseAmount ??
             (totalAmount * (exchangeRate != 0.0 ? exchangeRate : 1.0));
 
+  String? get lastEditedById =>
+      updateHistory.isNotEmpty ? updateHistory.last.byId : null;
+
+  String? get lastEditedByName =>
+      updateHistory.isNotEmpty ? updateHistory.last.byName : null;
+
   SharedTransactionModel copyWith({
     String? id,
     String? groupId,
@@ -94,7 +100,7 @@ class SharedTransactionModel {
       'paid_by_name': paidByName,
       'split_type': splitType,
       'split_details': splitDetails != null ? jsonEncode(splitDetails) : null, // 👈 Serialized to JSON
-      'update_history': updateHistory != null
+      'update_history': updateHistory.isNotEmpty
           ? jsonEncode(updateHistory.map((e) => e.toJson()).toList())
           : null,
       'is_settlement': isSettlement ? 1 : 0,
@@ -160,7 +166,7 @@ class SharedTransactionModel {
             .whereType()
             .map(
               (item) => SharedTransactionAuditEntry.fromJson(
-                item.map((k, v) => MapEntry(k.toString(), v)),
+                Map<String, dynamic>.from(item),
               ),
             )
             .toList();

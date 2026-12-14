@@ -175,7 +175,7 @@ void main() async {
 
   // -------------------------------------------------------------
   // ⚠️ DEV ONLY: Uncomment to wipe state
-   //await devResetAllAppData();
+  //await devResetAllAppData();
   // -------------------------------------------------------------
 
   await DatabaseHelper.instance.database;

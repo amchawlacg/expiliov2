@@ -255,6 +255,7 @@ class _IndividualLedgerDetailScreenState
               contactId: widget.contactId,
               initialPayerName: item.paidByName,
               groupMemberNames: [widget.currentUserName, widget.contactName],
+              isReadOnly: _isContactDisconnected,
             ),
           ),
         );
@@ -282,12 +283,16 @@ class _IndividualLedgerDetailScreenState
     final isPositive = convertedBalance > 0.009;
     final absBalance = convertedBalance.abs().toStringAsFixed(2);
     final absBalanceStr = "$_activeCurrencySymbol$absBalance";
-    final balanceText = isPositive
-        ? "$_currentContactName owes you "
-        : "You owe $_currentContactName ";
+    final balanceText = _isContactDisconnected
+        ? (isPositive ? "You were owed " : "You had owed ")
+        : (isPositive
+              ? "$_currentContactName owes you "
+              : "You owe $_currentContactName ");
     final balanceColor = isPositive ? colors.income : colors.expense;
 
     Future<void> openSettlementDialog() async {
+      if (_isContactDisconnected) return;
+
       final String message = isPositive
           ? "Record receipt of $absBalanceStr from $_currentContactName to bring this balance to zero?"
           : "Record a payment of $absBalanceStr to $_currentContactName to bring this balance to zero?";
@@ -340,16 +345,23 @@ class _IndividualLedgerDetailScreenState
     }
 
     return TactileWrapper(
-      enableHaptics: true,
-      onTap: openSettlementDialog,
+      enableHaptics: !_isContactDisconnected,
+      onTap: _isContactDisconnected ? null : openSettlementDialog,
       builder: (context, isActive) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.only(left: 14, right: 6, top: 6, bottom: 6),
+        padding: EdgeInsets.only(
+          left: 14,
+          right: _isContactDisconnected ? 14 : 6,
+          top: 6,
+          bottom: 6,
+        ),
         decoration: BoxDecoration(
-          color: isActive ? colors.secondaryLight : colors.card,
+          color: isActive && !_isContactDisconnected
+              ? colors.secondaryLight
+              : colors.card,
           borderRadius: BorderRadius.circular(999), // Clean pill shape
           border: Border.all(
-            color: isActive
+            color: isActive && !_isContactDisconnected
                 ? colors.secondaryLight
                 : colors.cardLight.withValues(alpha: 0.8),
             width: 1.0,
@@ -378,19 +390,21 @@ class _IndividualLedgerDetailScreenState
                 ],
               ),
             ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
+            if (!_isContactDisconnected) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                ),
+                child: SvgPicture.asset(
+                  'assets/icons/components/settle.svg',
+                  width: 16,
+                  height: 16,
+                  colorFilter: ColorFilter.mode(balanceColor, BlendMode.srcIn),
+                ),
               ),
-              child: SvgPicture.asset(
-                'assets/icons/components/settle.svg',
-                width: 16,
-                height: 16,
-                colorFilter: ColorFilter.mode(balanceColor, BlendMode.srcIn),
-              ),
-            ),
+            ],
           ],
         ),
       ),
@@ -435,14 +449,13 @@ class _IndividualLedgerDetailScreenState
 
   Widget _buildFloatingActionButton() {
     final colors = context.colors;
-    if (_isContactDisconnected) {
-      return const SizedBox.shrink();
-    }
+    final bool isDisabled = _isContactDisconnected;
 
     return TactileWrapper(
-      enableHaptics: true,
-      onTap: () async {
-        if (_isContactDisconnected) return;
+      enableHaptics: !isDisabled,
+      onTap: isDisabled
+          ? null
+          : () async {
         final updated = await Navigator.push<bool>(
           context,
           MaterialPageRoute(
@@ -487,66 +500,71 @@ class _IndividualLedgerDetailScreenState
   }
 
 Widget _buildFloatingInputDock() {
-    if (_isContactDisconnected) {
-      return const SizedBox.shrink();
-    }
+    return IgnorePointer(
+      ignoring: _isContactDisconnected,
+      child: Opacity(
+        opacity: _isContactDisconnected ? 0.5 : 1.0,
+        child: ChatInputBar(
+          controller: _inputController,
+          focusNode: _inputFocusNode,
+          isSending: _isSending || _isContactDisconnected,
+          hintText: _isContactDisconnected
+              ? 'Connect again in order to send new transactions'
+              : 'Ask or log: "$_currentContactName paid 20 for coffee"',
+          onSend: (text, attachment) async {
+            if (_isContactDisconnected) return;
+            setState(() => _isSending = true);
 
-    return ChatInputBar(
-      controller: _inputController,
-      focusNode: _inputFocusNode,
-      isSending: _isSending,
-      hintText: 'Ask or log: "$_currentContactName paid 20 for coffee"',
-      onSend: (text, attachment) async {
-        if (_isContactDisconnected) return;
-        setState(() => _isSending = true);
+            try {
+              final result = await _ledgerChatService.sendMessage(
+                text,
+                contextType: 'individual',
+                contextId: widget.contactId,
+                attachment: attachment,
+              );
 
-        try {
-          final result = await _ledgerChatService.sendMessage(
-            text,
-            contextType: 'individual',
-            contextId: widget.contactId,
-            attachment: attachment,
-          );
+              if (!mounted) return;
 
-          if (!mounted) return;
+              // If Gemini generated a draft, launch your existing AddEditSplitExpenseScreen with the draft
+              if (result?.draftSharedTransaction != null) {
+                final updated = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AddEditSplitExpenseScreen(
+                      contactId: widget.contactId,
+                      initialPayerName:
+                          result!.draftSharedTransaction!.paidByName,
+                      groupMemberNames: [
+                        widget.currentUserName,
+                        widget.contactName,
+                      ],
+                      draftTransaction:
+                          result.draftSharedTransaction, // 👈 Pre-fills the screen
+                    ),
+                  ),
+                );
 
-          // If Gemini generated a draft, launch your existing AddEditSplitExpenseScreen with the draft
-          if (result?.draftSharedTransaction != null) {
-            final updated = await Navigator.push<bool>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => AddEditSplitExpenseScreen(
-                  contactId: widget.contactId,
-                  initialPayerName: result!.draftSharedTransaction!.paidByName,
-                  groupMemberNames: [
-                    widget.currentUserName,
-                    widget.contactName,
-                  ],
-                  draftTransaction:
-                      result.draftSharedTransaction, // 👈 Pre-fills the screen
-                ),
-              ),
-            );
-
-            if (updated == true && mounted) {
-              await _loadTransactions();
+                if (updated == true && mounted) {
+                  await _loadTransactions();
+                }
+              }
+            } on InsufficientAiCreditsException catch (e) {
+              if (mounted) {
+                context.showSnackBar(
+                  e.message,
+                  type: SnackBarType.error,
+                );
+              }
+            } catch (e) {
+              debugPrint("Error sending ledger chat message: $e");
+            } finally {
+              if (mounted) {
+                setState(() => _isSending = false);
+              }
             }
-          }
-        } on InsufficientAiCreditsException catch (e) {
-          if (mounted) {
-            context.showSnackBar(
-              e.message,
-              type: SnackBarType.error,
-            );
-          }
-        } catch (e) {
-          debugPrint("Error sending ledger chat message: $e");
-        } finally {
-          if (mounted) {
-            setState(() => _isSending = false);
-          }
-        }
-      },
+          },
+        ),
+      ),
     );
   }
   
@@ -813,41 +831,46 @@ Widget _buildFloatingInputDock() {
                     ),
 
                     // 3. Info / Edit Contact Button (Right)
-                    TactileWrapper(
-                      onTap: () async {
-                        final contact = await _ledgerService.getContactById(
-                          widget.contactId,
-                        );
-                        if (contact != null && mounted) {
-                          final updated = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  EditContactScreen(contact: contact),
-                            ),
-                          );
+                    Opacity(
+                      opacity: _isContactDisconnected ? 0.35 : 1.0,
+                      child: TactileWrapper(
+                        enableHaptics: !_isContactDisconnected,
+                        onTap: _isContactDisconnected
+                            ? null
+                            : () async {
+                                final contact = await _ledgerService
+                                    .getContactById(widget.contactId);
+                                if (contact != null && mounted) {
+                                  final updated = await Navigator.push<bool>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          EditContactScreen(contact: contact),
+                                    ),
+                                  );
 
-                          if (updated == true && mounted) {
-                            _loadTransactions();
-                          }
-                        }
-                      },
-                      builder: (context, isActive) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? colors.cardLight
-                              : colors.cardLight.withValues(alpha: 0),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: SvgPicture.asset(
-                          'assets/icons/components/info.svg',
-                          width: 20,
-                          height: 20,
-                          colorFilter: ColorFilter.mode(
-                            colors.textPrimary,
-                            BlendMode.srcIn,
+                                  if (updated == true && mounted) {
+                                    _loadTransactions();
+                                  }
+                                }
+                              },
+                        builder: (context, isActive) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isActive && !_isContactDisconnected
+                                ? colors.cardLight
+                                : colors.cardLight.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/icons/components/info.svg',
+                            width: 20,
+                            height: 20,
+                            colorFilter: ColorFilter.mode(
+                              colors.textPrimary,
+                              BlendMode.srcIn,
+                            ),
                           ),
                         ),
                       ),

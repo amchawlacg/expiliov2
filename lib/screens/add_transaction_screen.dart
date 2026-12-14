@@ -929,7 +929,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 ]),
 
                 Padding(
-                  padding: const EdgeInsets.only(top: 14, bottom: 14),
+                  padding: const EdgeInsets.only(top: 14, bottom: 56),
                   child: Center(
                     child: SizedBox(
                       width: 100,
