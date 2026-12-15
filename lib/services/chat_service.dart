@@ -296,7 +296,10 @@ class ChatService {
         chartData: chartPayload,
         exportFilePath: exportFilePath,
       );
-      await _database.insertMessage(assistantMessage);
+            // 7. Save assistant message (skip for addDraft; saved after user confirms/discards)
+      if (draftToOpen == null) {
+        await _database.insertMessage(assistantMessage);
+      }
 
       // 8. Return results
       return ChatActionResult(
@@ -321,6 +324,26 @@ class ChatService {
       rethrow;
     }
   }
+
+  Future<void> recordDraftOutcome({
+    TransactionModel? savedTransaction,
+  }) async {
+    final bool isSaved =
+        savedTransaction != null && savedTransaction.id != null;
+
+    final assistantMessage = MessageModel(
+      role: "assistant",
+      message: isSaved
+          ? 'Saved ${savedTransaction.currency} ${savedTransaction.amount.toStringAsFixed(2)} for ${savedTransaction.category ?? "Uncategorized"}.'
+          : "Your transaction wasn't saved.",
+      createdAt: DateTime.now(),
+      transactionIds: isSaved ? [savedTransaction.id.toString()] : const [],
+      status: 'sent',
+    );
+
+    await _database.insertMessage(assistantMessage);
+  }
+
 
   Future<GeminiChatResult?> _resolvePresetPrompt(String text) async {
     // Normalize string: lowercase, unify curly quotes, trim trailing spaces

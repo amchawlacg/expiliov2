@@ -35,6 +35,10 @@ class DefaultCategories {
       subcategories: ['Software', 'Equipment', 'Marketing', 'Office', 'Other'],
     ),
     CategoryModel(
+      name: 'Transfer',
+      subcategories: ['Bank Transfer', 'Savings', 'Business', 'Other'],
+    ),
+    CategoryModel(
       name: 'Other',
       subcategories: ['Other'],
     ),

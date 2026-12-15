@@ -363,27 +363,25 @@ class _ChatScreenState extends State<ChatScreen> {
         await Future.delayed(const Duration(milliseconds: 200));
         if (!mounted) return;
 
-        final bool? didSave = await Navigator.push<bool>(
+        final TransactionModel? savedTransaction =
+            await Navigator.push<TransactionModel>(
           context,
           MaterialPageRoute(
             builder: (_) => AddTransactionScreen(
               draftTransaction: result!.draftTransaction,
               initialAttachments: attachment != null ? [attachment] : null,
+              returnTransaction: true,
             ),
           ),
         );
 
-        if (didSave == true && mounted) {
-          final draft = result!.draftTransaction!;
-          final confirmMessage = MessageModel(
-            role: "assistant",
-            message:
-                "Recorded ${draft.currency} ${draft.amount.toStringAsFixed(2)} for ${draft.category}.",
-            createdAt: DateTime.now(),
-            status: 'sent',
-          );
-          await DatabaseHelper.instance.insertMessage(confirmMessage);
+        await chatService.recordDraftOutcome(
+          savedTransaction: savedTransaction,
+        );
+
+        if (mounted) {
           await loadMessages();
+          _scrollToBottom();
         }
       }
     } on InsufficientAiCreditsException catch (e) {

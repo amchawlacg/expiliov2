@@ -111,12 +111,16 @@ class ChartIntent {
   final String groupBy;   // 'profile_type', 'category', 'time'
   final DateTime? startDate;
   final DateTime? endDate;
+  final String? profileType;     // 'Personal', 'Business', or null
+  final String? transactionType; // 'expense', 'income', or null
 
   ChartIntent({
     required this.chartType,
     required this.groupBy,
     this.startDate,
     this.endDate,
+    this.profileType,
+    this.transactionType,
   });
 
   factory ChartIntent.fromJson(Map<String, dynamic> json) {
@@ -129,9 +133,11 @@ class ChartIntent {
 
     return ChartIntent(
       chartType: (json['chart_type'] as String?)?.toLowerCase() ?? 'pie',
-      groupBy: (json['group_by'] as String?)?.toLowerCase() ?? 'profile_type',
+      groupBy: (json['group_by'] as String?)?.toLowerCase() ?? 'category',
       startDate: parseDate(json['start_date']),
       endDate: parseDate(json['end_date']),
+      profileType: json['profile_type'] as String?,
+      transactionType: json['transaction_type'] as String?,
     );
   }
 
@@ -141,6 +147,8 @@ class ChartIntent {
       'group_by': groupBy,
       'start_date': startDate?.toIso8601String(),
       'end_date': endDate?.toIso8601String(),
+      'profile_type': profileType,
+      'transaction_type': transactionType,
     };
   }
 }

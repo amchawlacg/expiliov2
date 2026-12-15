@@ -317,9 +317,9 @@ class SpendingQueryService {
     }
   }
 
-  Future<Map<String, double>> executeChartIntent(ChartIntent intent) async {
+  /*Future<Map<String, double>> executeChartIntentold(ChartIntent intent) async {
   String whereClause = "WHERE transaction_type = 'expense'";
-  final List<dynamic> whereArgs = [];
+  final List<dynamic> whereArgsold = [];
 
   if (intent.startDate != null) {
     whereClause += " AND date >= ?";
@@ -375,4 +375,76 @@ class SpendingQueryService {
 
   return chartData;
 }
+*/
+  
+  Future<Map<String, double>> executeChartIntent(ChartIntent intent) async {
+    final txType = (intent.transactionType != null &&
+            intent.transactionType!.trim().isNotEmpty)
+        ? intent.transactionType!.trim().toLowerCase()
+        : 'expense';
+
+    String whereClause = "WHERE LOWER(transaction_type) = ?";
+    final List<dynamic> whereArgs = [txType];
+
+    if (intent.profileType != null && intent.profileType!.trim().isNotEmpty) {
+      whereClause += " AND LOWER(profile_type) = ?";
+      whereArgs.add(intent.profileType!.trim().toLowerCase());
+    }
+
+    if (intent.startDate != null) {
+      whereClause += " AND date >= ?";
+      whereArgs.add(intent.startDate!.toIso8601String().split('T').first);
+    }
+    if (intent.endDate != null) {
+      whereClause += " AND date <= ?";
+      whereArgs.add(
+          "${intent.endDate!.toIso8601String().split('T').first} 23:59:59");
+    }
+
+    String selectLabel;
+    String groupByColumn;
+    String orderBy = "total DESC";
+
+    switch (intent.groupBy) {
+      case 'profile_type':
+        selectLabel = "COALESCE(profile_type, 'Personal') AS label";
+        groupByColumn = "profile_type";
+        break;
+
+      case 'time':
+        selectLabel = "strftime('%m-%d', date) AS label";
+        groupByColumn = "strftime('%m-%d', date)";
+        orderBy = "label ASC";
+        break;
+
+      case 'category':
+      default:
+        selectLabel = "COALESCE(category, 'Other') AS label";
+        groupByColumn = "category";
+        break;
+    }
+
+    final query = '''
+      SELECT $selectLabel, SUM(base_amount) AS total
+      FROM transactions
+      $whereClause
+      GROUP BY $groupByColumn
+      ORDER BY $orderBy
+    ''';
+
+    final List<Map<String, dynamic>> rows = await db.rawQuery(query, whereArgs);
+
+    final Map<String, double> chartData = {};
+    for (final row in rows) {
+      final label = row['label'] as String? ?? 'Other';
+      final total = (row['total'] as num?)?.toDouble() ?? 0.0;
+      if (total > 0) {
+        chartData[label] = total;
+      }
+    }
+
+    return chartData;
+  }
+
+
 }

@@ -46,12 +46,14 @@ class AddTransactionScreen extends StatefulWidget {
   final TransactionModel? transaction;
   final TransactionModel? draftTransaction;
   final List<AttachmentModel>? initialAttachments; // 👈 Add this
+  final bool returnTransaction;
 
   const AddTransactionScreen({
     super.key,
     this.transaction,
     this.draftTransaction,
     this.initialAttachments, // 👈 Add this
+    this.returnTransaction = false,
   });
 
   @override
@@ -127,8 +129,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
     if (transaction != null) {
       amountController.text = transaction.amount.toString();
-      selectedCategory = transaction.category ?? "Food";
-      selectedSubcategory = transaction.subCategory ?? "Restaurant";
+      selectedCategory =
+          (transaction.category != null && transaction.category!.trim().isNotEmpty)
+              ? transaction.category!
+              : "Other";
+      selectedSubcategory =
+          (transaction.subCategory != null && transaction.subCategory!.trim().isNotEmpty)
+              ? transaction.subCategory!
+              : "Other";
       noteController.text = transaction.note ?? "";
       merchantController.text = transaction.merchant ?? "";
       paymentNameController.text = transaction.paymentName ?? "";
@@ -437,15 +445,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
     final List<AttachmentModel> attachmentsToSave = List.from(attachments);
 
+    String? savedId = widget.transaction?.id;
+
     if (widget.transaction == null) {
       if (attachmentsToSave.isNotEmpty) {
-        await DatabaseHelper.instance.insertTransactionWithAttachments(
+        savedId = await DatabaseHelper.instance.insertTransactionWithAttachments(
           transaction,
           attachmentsToSave,
         );
         await AttachmentService().recalculateAndPersistStorageUsed();
       } else {
-        await DatabaseHelper.instance.insertTransaction(transaction);
+        savedId = await DatabaseHelper.instance.insertTransaction(transaction);
       }
     } else {
       await DatabaseHelper.instance.updateTransaction(transaction);
@@ -467,7 +477,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
     SyncService().processSyncQueue();
 
-    if (mounted) Navigator.pop(context, true);
+    if (mounted) {
+      if (widget.returnTransaction) {
+        Navigator.pop(context, transaction.copyWith(id: savedId));
+      } else {
+        Navigator.pop(context, true);
+      }
+    }
   }
 
   Future<bool> _onWillPop() async {
