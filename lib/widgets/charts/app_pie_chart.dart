@@ -26,7 +26,7 @@ class AppPieChart extends StatefulWidget {
     this.centerLabel = "Total",
     this.customColors,
     this.colorMap,
-    this.animationDuration = const Duration(milliseconds: 1500),
+    this.animationDuration = AppChartDefaults.entryDuration,
     this.showCategoryList = true,
     this.padding = EdgeInsets.zero,
   });
@@ -41,19 +41,6 @@ class _AppPieChartState extends State<AppPieChart>
   late AnimationController _controller;
   late Animation<double> _animation;
 
-  static const List<Color> _defaultPalette = [
-    Color(0xFF4F46E5), // Indigo
-    Color(0xFF06B6D4), // Cyan
-    Color(0xFF10B981), // Emerald
-    Color(0xFFF59E0B), // Amber
-    Color(0xFFEF4444), // Red
-    Color(0xFF8B5CF6), // Purple
-    Color(0xFFEC4899), // Pink
-    Color(0xFF14B8A6), // Teal
-    Color(0xFFF97316), // Orange
-    Color(0xFF3B82F6), // Blue
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -63,7 +50,7 @@ class _AppPieChartState extends State<AppPieChart>
     );
     _animation = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeInOutCubic,
+      curve: AppChartDefaults.entryCurve,
     );
     _controller.forward();
   }
@@ -71,10 +58,15 @@ class _AppPieChartState extends State<AppPieChart>
   @override
   void didUpdateWidget(covariant AppPieChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.animationDuration != widget.animationDuration) {
+      _controller.duration = widget.animationDuration;
+    }
+
     final dataChanged = !mapEquals(oldWidget.data, widget.data);
     final totalChanged = oldWidget.totalAmount != widget.totalAmount;
 
     if (dataChanged || totalChanged) {
+      touchedIndex = -1;
       _controller.forward(from: 0.0);
     }
   }
@@ -100,7 +92,8 @@ class _AppPieChartState extends State<AppPieChart>
       return const SizedBox.shrink();
     }
 
-    final palette = widget.customColors ?? _defaultPalette;
+    final palette = widget.customColors ?? AppColors.chartPalette;
+
     final entries = widget.data.entries.toList();
 
     // Dynamically match container height to the exact circle diameter
@@ -122,6 +115,8 @@ class _AppPieChartState extends State<AppPieChart>
               double drawnAmountSoFar = 0.0;
 
               final List<PieChartSectionData> sections = [];
+              final hasActiveHover =
+                  touchedIndex >= 0 && touchedIndex < entries.length;
 
               for (int i = 0; i < entries.length; i++) {
                 final targetValue = entries[i].value;
@@ -145,10 +140,16 @@ class _AppPieChartState extends State<AppPieChart>
                   final sliceColor = _getSliceColor(entries[i].key, i, palette);
 
                   final isFullyExtended = (animatedValue / targetValue) > 0.85;
+                  final isDimmed = hasActiveHover && i != touchedIndex;
+                  final displayColor = isDimmed
+                      ? sliceColor.withValues(
+                          alpha: AppChartDefaults.inactiveOpacity,
+                        )
+                      : sliceColor;
 
                   sections.add(
                     PieChartSectionData(
-                      color: sliceColor,
+                      color: displayColor,
                       value: animatedValue,
                       title: (percentage >= 5 && isFullyExtended)
                           ? "${percentage.toStringAsFixed(0)}%"
@@ -157,7 +158,11 @@ class _AppPieChartState extends State<AppPieChart>
                       titleStyle: TextStyle(
                         fontSize: fontSize,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        color: isDimmed
+                            ? Colors.white.withValues(
+                                alpha: AppChartDefaults.inactiveOpacity,
+                              )
+                            : Colors.white,
                       ),
                     ),
                   );
@@ -198,22 +203,21 @@ class _AppPieChartState extends State<AppPieChart>
                     PieChart(
                       PieChartData(
                         pieTouchData: PieTouchData(
+                          enabled: _animation.isCompleted,
                           touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                            setState(() {
-                              if (!event.isInterestedForInteractions ||
-                                  pieTouchResponse == null ||
-                                  pieTouchResponse.touchedSection == null) {
-                                touchedIndex = -1;
-                                return;
-                              }
+                            int nextIndex = -1;
+                            if (event.isInterestedForInteractions &&
+                                pieTouchResponse != null &&
+                                pieTouchResponse.touchedSection != null) {
                               final targetIdx = pieTouchResponse
                                   .touchedSection!.touchedSectionIndex;
                               if (targetIdx >= 0 && targetIdx < entries.length) {
-                                touchedIndex = targetIdx;
-                              } else {
-                                touchedIndex = -1;
+                                nextIndex = targetIdx;
                               }
-                            });
+                            }
+                            if (touchedIndex != nextIndex) {
+                              setState(() => touchedIndex = nextIndex);
+                            }
                           },
                         ),
                         borderData: FlBorderData(show: false),
@@ -222,8 +226,10 @@ class _AppPieChartState extends State<AppPieChart>
                         startDegreeOffset: -90,
                         sections: sections,
                       ),
-                      swapAnimationDuration: const Duration(milliseconds: 250),
-                      swapAnimationCurve: Curves.easeOutCubic,
+                      swapAnimationDuration: _animation.isCompleted
+                          ? AppChartDefaults.hoverDuration
+                          : Duration.zero,
+                      swapAnimationCurve: AppChartDefaults.hoverCurve,
                     ),
                     SizedBox(
                       width: 82,
@@ -287,16 +293,28 @@ class _AppPieChartState extends State<AppPieChart>
                 final isThisHovered = index == touchedIndex;
                 final hasActiveHover =
                     touchedIndex >= 0 && touchedIndex < entries.length;
-                final itemOpacity =
-                    hasActiveHover ? (isThisHovered ? 1.0 : 0.35) : 1.0;
+                final itemOpacity = hasActiveHover
+                    ? (isThisHovered ? 1.0 : AppChartDefaults.inactiveOpacity)
+                    : 1.0;
 
                 return MouseRegion(
                   cursor: SystemMouseCursors.click,
                   opaque: true,
-                  onEnter: (_) => setState(() => touchedIndex = index),
-                  onExit: (_) => setState(() => touchedIndex = -1),
+                  onEnter: (_) {
+                    if (!_animation.isCompleted) return;
+                    if (touchedIndex != index) {
+                      setState(() => touchedIndex = index);
+                    }
+                  },
+                  onExit: (_) {
+                    if (!_animation.isCompleted) return;
+                    if (touchedIndex == index) {
+                      setState(() => touchedIndex = -1);
+                    }
+                  },
                   child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 180),
+                    duration: AppChartDefaults.hoverDuration,
+                    curve: AppChartDefaults.hoverCurve,
                     opacity: itemOpacity,
                     child: Row(
                       children: [

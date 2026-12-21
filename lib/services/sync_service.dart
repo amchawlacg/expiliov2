@@ -1367,7 +1367,7 @@ class SyncService {
   DateTime? _lastLedgerCheckAt;
 
   /// Checks lightweight /ledger-check fingerprint and pulls only changed ledger tables
-  Future<void> catchUpSyncIfNeeded(String userId) async {
+  Future<void> catchUpSyncIfNeeded(String userId, {bool force = false}) async {
     if (userId.isEmpty) return;
 
     final isHydrated = await PreferencesService.isInitialHydrationComplete();
@@ -1378,8 +1378,7 @@ class SyncService {
 
     if (_isPulling || _isRunningTargetedPull) return;
 
-    if (WebSocketService.instance.isConnected) {
-      appLog('⏭️ [SYNC] Skipping /ledger-check (WebSocket connected).');
+    if (!force && WebSocketService.instance.isConnected) {
       return;
     }
 

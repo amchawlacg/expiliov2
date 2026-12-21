@@ -325,6 +325,7 @@ class AppColors {
   static const education = Color(0xff5C6BC0);
   static const bills = Color(0xffFF7043);
   static const loan = Color(0xffFF8F00);        // 👈 Added for Loan (Amber/Orange)
+  static const transfer = Color(0xff0097A7);    // 👈 Added for Transfer (Dark Cyan)
   static const other = Color(0xff78909C);       // 👈 Added for Other (Slate Grey)
   static const investments = Color(0xff26C6DA);
   static const gifts = Color(0xffEC407A);
@@ -336,6 +337,42 @@ class AppColors {
   static const synced = Color(0xff4CAF50);
   static const pending = Color(0xffFFB300);
   static const deleted = Color(0xffEF5350);
+
+  // Ordered chart palette (index-based: N items use the first N colors)
+    static const List<Color> chartPalette = [
+    Color(0xFF3B82F6), // 0 - Blue
+    Color(0xFFF97316), // 1 - Orange
+    Color(0xFF10B981), // 2 - Green (Emerald)
+    Color(0xFF8B5CF6), // 3 - Purple
+    Color(0xFFEF4444), // 4 - Red
+    Color(0xFF14B8A6), // 5 - Teal
+    Color(0xFFF59E0B), // 6 - Amber / Yellow
+    Color(0xFFEC4899), // 7 - Pink
+    Color(0xFF4F46E5), // 8 - Indigo
+    Color(0xFF8D6E63), // 9 - Brown
+    Color(0xFFFF7043), // 10 - Coral
+    Color(0xFF06B6D4), // 11 - Cyan / Sky Blue
+    Color(0xFF64748B), // 12 - Slate
+  ];
+
+
+  static Color chartColorAt(int index) =>
+      chartPalette[index % chartPalette.length];
+}
+
+class AppChartDefaults {
+  const AppChartDefaults._();
+
+  // Entry animation (Pie, Bar, Line)
+  static const Duration entryDuration = Duration(milliseconds: 1200);
+  static const Curve entryCurve = Curves.easeOutCubic;
+
+  // Hover animation (Pie & Bar once entry finishes; Line stays Duration.zero)
+  static const Duration hoverDuration = Duration(milliseconds: 180);
+  static const Curve hoverCurve = Curves.easeOutCubic;
+
+  // Hover emphasis (opacity for non-hovered items)
+  static const double inactiveOpacity = 0.6;
 }
 
 extension AppThemeContext on BuildContext {

@@ -774,7 +774,7 @@ Future<void> _handleDeleteAccount() async {
                                   "Cancel",
                                   style: TextStyle(
                                     color: colors.textPrimary,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     fontSize: 14,
                                   ),
                                 ),
@@ -811,7 +811,7 @@ Future<void> _handleDeleteAccount() async {
                                   "OK",
                                   style: TextStyle(
                                     color: colors.hero,
-                                    fontWeight: FontWeight.w400,
+                                    fontWeight: FontWeight.w500,
                                     fontSize: 14,
                                   ),
                                 ),
@@ -2429,7 +2429,7 @@ Future<void> _handleDeleteAccount() async {
                   "Cancel",
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     fontSize: 14,
                   ),
                 ),
@@ -2467,7 +2467,7 @@ Future<void> _handleDeleteAccount() async {
                   "Save",
                   style: TextStyle(
                     color: colors.hero,
-                    fontWeight: FontWeight.w400,
+                    fontWeight: FontWeight.w500,
                     fontSize: 14,
                   ),
                 ),

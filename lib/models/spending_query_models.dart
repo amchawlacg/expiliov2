@@ -108,11 +108,14 @@ class SpendingQueryIntent {
 /// The structured chart instructions extracted by Gemini
 class ChartIntent {
   final String chartType; // 'pie', 'bar', 'line'
-  final String groupBy;   // 'profile_type', 'category', 'time'
+  final String groupBy;   // 'profile_type', 'category', 'subcategory', 'merchant', 'payment_method', 'time'
   final DateTime? startDate;
   final DateTime? endDate;
   final String? profileType;     // 'Personal', 'Business', or null
   final String? transactionType; // 'expense', 'income', or null
+  final String? category;        // Parent category filter, or null
+  final String? paymentMethod;   // Payment method filter, or null
+  final List<String> keywords;   // Item, subcategory, or merchant filter words
 
   ChartIntent({
     required this.chartType,
@@ -121,6 +124,9 @@ class ChartIntent {
     this.endDate,
     this.profileType,
     this.transactionType,
+    this.category,
+    this.paymentMethod,
+    this.keywords = const [],
   });
 
   factory ChartIntent.fromJson(Map<String, dynamic> json) {
@@ -138,6 +144,13 @@ class ChartIntent {
       endDate: parseDate(json['end_date']),
       profileType: json['profile_type'] as String?,
       transactionType: json['transaction_type'] as String?,
+      category: json['category'] as String?,
+      paymentMethod: json['payment_method'] as String?,
+      keywords: (json['keywords'] as List<dynamic>?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          const [],
     );
   }
 
@@ -149,6 +162,9 @@ class ChartIntent {
       'end_date': endDate?.toIso8601String(),
       'profile_type': profileType,
       'transaction_type': transactionType,
+      'category': category,
+      'payment_method': paymentMethod,
+      'keywords': keywords,
     };
   }
 }

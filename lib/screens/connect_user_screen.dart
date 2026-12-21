@@ -340,7 +340,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 17,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   TactileWrapper(
@@ -404,7 +404,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w600,
                       letterSpacing: 1.4,
                     ),
                   ),
@@ -843,7 +843,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
@@ -919,7 +919,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                     style: TextStyle(
                                       color: colors.textSecondary,
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),
@@ -947,7 +947,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                 style: TextStyle(
                                   color: colors.textSecondary,
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                   letterSpacing: 0.6,
                                 ),
                               ),
@@ -996,7 +996,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                 style: TextStyle(
                                   color: colors.textSecondary,
                                   fontSize: 10,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                   letterSpacing: 0.8,
                                 ),
                               ),
@@ -1009,7 +1009,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                     style: TextStyle(
                                       color: colors.textPrimary,
                                       fontSize: 20,
-                                      fontWeight: FontWeight.bold,
+                                      fontWeight: FontWeight.w600,
                                       letterSpacing: 1.4,
                                     ),
                                   ),

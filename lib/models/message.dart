@@ -10,6 +10,7 @@ class MessageModel {
   final String status; // 'sent', 'failed'
   final ChatChartData? chartData;
   final String? exportFilePath;
+  final String? cardsState; // 'prompt', 'shown', 'dismissed' (null = 'shown')
 
   MessageModel({
     this.id,
@@ -20,6 +21,7 @@ class MessageModel {
     this.status = 'sent',
     this.chartData,
     this.exportFilePath,
+    this.cardsState,
   });
 
   MessageModel copyWith({
@@ -31,6 +33,7 @@ class MessageModel {
     String? status,
     ChatChartData? chartData,
     String? exportFilePath,
+    String? cardsState,
   }) {
     return MessageModel(
       id: id ?? this.id,
@@ -41,6 +44,7 @@ class MessageModel {
       status: status ?? this.status,
       chartData: chartData ?? this.chartData,
       exportFilePath: exportFilePath ?? this.exportFilePath,
+      cardsState: cardsState ?? this.cardsState,
     );
   }
 
@@ -55,6 +59,7 @@ class MessageModel {
         'status': status,
         if (chartData != null) 'chart_data': chartData!.toJson(),
         if (exportFilePath != null) 'export_file_path': exportFilePath,
+        if (cardsState != null) 'cards_state': cardsState,
       }),
     };
   }
@@ -64,6 +69,7 @@ class MessageModel {
     String parsedStatus = 'sent';
     ChatChartData? parsedChartData;
     String? parsedExportFilePath;
+    String? parsedCardsState;
 
     final rawMetadata = map['metadata'];
     if (rawMetadata != null &&
@@ -87,6 +93,9 @@ class MessageModel {
           if (decoded['export_file_path'] is String) {
             parsedExportFilePath = decoded['export_file_path'] as String;
           }
+          if (decoded['cards_state'] is String) {
+            parsedCardsState = decoded['cards_state'] as String;
+          }
         }
       } catch (_) {
         // Fallback gracefully if metadata isn't valid JSON
@@ -108,6 +117,7 @@ class MessageModel {
       status: parsedStatus,
       chartData: parsedChartData,
       exportFilePath: parsedExportFilePath,
+      cardsState: parsedCardsState,
     );
   }
 }

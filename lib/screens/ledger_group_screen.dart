@@ -740,7 +740,7 @@ Widget _buildFloatingInputDock() {
       controller: _inputController,
       focusNode: _inputFocusNode,
       isSending: _isSending,
-      hintText: 'Add to group: "Villa deposit 80 by Rahul"',
+      hintText: 'Ask Expillio',
       onSend: (text, attachment) async {
         setState(() => _isSending = true);
 

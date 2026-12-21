@@ -65,10 +65,13 @@ class _TransactionCardState extends State<TransactionCard> {
     if (transaction.merchant?.trim().isNotEmpty == true) {
       return transaction.merchant!.trim();
     }
-    if (transaction.subCategory?.trim().isNotEmpty == true) {
-      return transaction.subCategory!.trim();
+    final sub = transaction.subCategory?.trim();
+    if (sub != null && sub.isNotEmpty && sub.toLowerCase() != 'other') {
+      return sub;
     }
-    return transaction.category ?? "Unknown";
+    return (transaction.category?.trim().isNotEmpty == true)
+        ? transaction.category!.trim()
+        : "Other";
   }
 
   String _getCategoryIconPath(String? category, String? subCategory) {
@@ -278,6 +281,8 @@ class _TransactionCardState extends State<TransactionCard> {
         return AppColors.bills;
       case "loan":
         return AppColors.loan;
+      case "transfer":
+        return AppColors.transfer;
       case "other":
         return AppColors.other;
       case "investments":

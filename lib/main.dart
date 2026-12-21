@@ -226,11 +226,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !kIsWeb) {
-      unawaited(WebSocketService.instance.ensureConnected());
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null && uid.isNotEmpty) {
-        unawaited(SyncService().catchUpSyncIfNeeded(uid));
-      }
+      final wasDisconnected = !WebSocketService.instance.isConnected;
+      unawaited(() async {
+        await WebSocketService.instance.ensureConnected();
+        if (wasDisconnected) {
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid != null && uid.isNotEmpty) {
+            await SyncService().catchUpSyncIfNeeded(uid, force: true);
+          }
+        }
+      }());
     }
   }
 

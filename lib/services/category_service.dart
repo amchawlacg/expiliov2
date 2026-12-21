@@ -15,7 +15,25 @@ class CategoryService {
       return freshList.map((m) => CategoryModel.fromMap(m)).toList();
     }
 
-    return rawList.map((m) => CategoryModel.fromMap(m)).toList();
+    final existing = rawList.map((m) => CategoryModel.fromMap(m)).toList();
+    final existingNames = existing
+        .map((c) => c.name.trim().toLowerCase())
+        .toSet();
+
+    bool addedMissing = false;
+    for (final defaultCat in DefaultCategories.defaults) {
+      if (!existingNames.contains(defaultCat.name.trim().toLowerCase())) {
+        await _db.insertCategory(defaultCat.toMap());
+        addedMissing = true;
+      }
+    }
+
+    if (addedMissing) {
+      final updatedList = await _db.getCategories();
+      return updatedList.map((m) => CategoryModel.fromMap(m)).toList();
+    }
+
+    return existing;
   }
 
   Future<void> _seedDefaults() async {

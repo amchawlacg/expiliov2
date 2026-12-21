@@ -909,7 +909,7 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                       "Reset",
                                       style: TextStyle(
                                         color: colors.textPrimary,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w500,
                                         fontSize: 13,
                                       ),
                                     ),
@@ -949,7 +949,7 @@ class _InvoiceGalleryScreenState extends State<InvoiceGalleryScreen> {
                                       "Apply",
                                       style: TextStyle(
                                         color: Colors.white,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w500,
                                         fontSize: 13,
                                       ),
                                     ),

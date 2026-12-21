@@ -391,6 +391,38 @@ class SpendingQueryService {
       whereArgs.add(intent.profileType!.trim().toLowerCase());
     }
 
+    if (intent.category != null && intent.category!.trim().isNotEmpty) {
+      whereClause += " AND LOWER(category) = ?";
+      whereArgs.add(intent.category!.trim().toLowerCase());
+    }
+
+    if (intent.paymentMethod != null &&
+        intent.paymentMethod!.trim().isNotEmpty) {
+      whereClause += " AND LOWER(payment_method) = ?";
+      whereArgs.add(intent.paymentMethod!.trim().toLowerCase());
+    }
+
+    if (intent.keywords.isNotEmpty) {
+      final keywordClauses = <String>[];
+      for (final rawKw in intent.keywords) {
+        final trimmed = rawKw.trim().toLowerCase();
+        if (trimmed.isEmpty) continue;
+        final kw = '%$trimmed%';
+        keywordClauses.add('''
+          (
+            LOWER(COALESCE(category, '')) LIKE ? OR
+            LOWER(COALESCE(subcategory, '')) LIKE ? OR
+            LOWER(COALESCE(merchant, '')) LIKE ? OR
+            LOWER(COALESCE(note, '')) LIKE ?
+          )
+        ''');
+        whereArgs.addAll([kw, kw, kw, kw]);
+      }
+      if (keywordClauses.isNotEmpty) {
+        whereClause += ' AND (${keywordClauses.join(' OR ')})';
+      }
+    }
+
     if (intent.startDate != null) {
       whereClause += " AND date >= ?";
       whereArgs.add(intent.startDate!.toIso8601String().split('T').first);
@@ -398,29 +430,45 @@ class SpendingQueryService {
     if (intent.endDate != null) {
       whereClause += " AND date <= ?";
       whereArgs.add(
-          "${intent.endDate!.toIso8601String().split('T').first} 23:59:59");
+          "${intent.endDate!.toIso8601String().split('T').first}T23:59:59.999");
     }
 
     String selectLabel;
-    String groupByColumn;
+    String groupByColumn = "label";
     String orderBy = "total DESC";
 
     switch (intent.groupBy) {
       case 'profile_type':
-        selectLabel = "COALESCE(profile_type, 'Personal') AS label";
-        groupByColumn = "profile_type";
+        selectLabel =
+          "COALESCE(NULLIF(TRIM(profile_type), ''), 'Personal') AS label";
+          break;
+
+      case 'subcategory':
+        selectLabel =
+            "COALESCE(NULLIF(TRIM(subcategory), ''), COALESCE(NULLIF(TRIM(category), ''), 'Other')) AS label";
+        break;
+
+      case 'merchant':
+        selectLabel =
+            "COALESCE(NULLIF(TRIM(merchant), ''), 'Unknown') AS label";
+        break;
+
+      case 'payment_method':
+        selectLabel =
+            "COALESCE(NULLIF(TRIM(payment_method), ''), 'Cash') AS label";
         break;
 
       case 'time':
-        selectLabel = "strftime('%m-%d', date) AS label";
-        groupByColumn = "strftime('%m-%d', date)";
+        selectLabel = "strftime('%Y-%m-%d', date) AS label";
+        groupByColumn = "strftime('%Y-%m-%d', date)";
         orderBy = "label ASC";
         break;
 
       case 'category':
       default:
-        selectLabel = "COALESCE(category, 'Other') AS label";
-        groupByColumn = "category";
+        selectLabel =
+        "COALESCE(NULLIF(TRIM(category), ''), 'Other') AS label";
+
         break;
     }
 
@@ -434,6 +482,70 @@ class SpendingQueryService {
 
     final List<Map<String, dynamic>> rows = await db.rawQuery(query, whereArgs);
 
+    if (intent.groupBy == 'time') {
+      final Map<String, double> rawByDay = {};
+      for (final row in rows) {
+        final label = row['label'] as String?;
+        final total = (row['total'] as num?)?.toDouble() ?? 0.0;
+        if (label != null && label.isNotEmpty && total > 0) {
+          rawByDay[label] = total;
+        }
+      }
+
+      if (rawByDay.isEmpty) return {};
+
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+
+      final firstParsed = DateTime.tryParse(rawByDay.keys.first);
+      final lastParsed = DateTime.tryParse(rawByDay.keys.last);
+      final rawStart = intent.startDate ?? firstParsed;
+      final rawEnd = intent.endDate ?? lastParsed;
+      if (rawStart == null || rawEnd == null) return rawByDay;
+
+      final start = DateTime(rawStart.year, rawStart.month, rawStart.day);
+      final end = DateTime(rawEnd.year, rawEnd.month, rawEnd.day);
+      if (end.isBefore(start)) return rawByDay;
+
+      final Map<String, double> filled = {};
+      final daySpan = end.difference(start).inDays;
+
+      if (daySpan <= 62) {
+        var current = start;
+        while (!current.isAfter(end)) {
+          final isoKey =
+              '${current.year}-${current.month.toString().padLeft(2, '0')}-${current.day.toString().padLeft(2, '0')}';
+          final displayKey = '${months[current.month - 1]} ${current.day}';
+          filled[displayKey] = rawByDay[isoKey] ?? 0.0;
+          current = DateTime(current.year, current.month, current.day + 1);
+        }
+      } else {
+        final Map<String, double> byMonth = {};
+        for (final entry in rawByDay.entries) {
+          final ym = entry.key.length >= 7 ? entry.key.substring(0, 7) : entry.key;
+          byMonth[ym] = (byMonth[ym] ?? 0.0) + entry.value;
+        }
+
+        final crossYear = start.year != end.year;
+        var current = DateTime(start.year, start.month, 1);
+        final endMonth = DateTime(end.year, end.month, 1);
+
+        while (!current.isAfter(endMonth)) {
+          final ymKey =
+              '${current.year}-${current.month.toString().padLeft(2, '0')}';
+          final displayKey = crossYear
+              ? '${months[current.month - 1]} ${current.year % 100}'
+              : months[current.month - 1];
+          filled[displayKey] = byMonth[ymKey] ?? 0.0;
+          current = DateTime(current.year, current.month + 1, 1);
+        }
+      }
+
+      return filled;
+    }
+
     final Map<String, double> chartData = {};
     for (final row in rows) {
       final label = row['label'] as String? ?? 'Other';
@@ -446,5 +558,5 @@ class SpendingQueryService {
     return chartData;
   }
 
-
+   
 }

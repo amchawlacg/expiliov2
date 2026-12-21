@@ -1034,7 +1034,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                                       "Reset",
                                       style: TextStyle(
                                         color: colors.textPrimary,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w500,
                                         fontSize: 13,
                                       ),
                                     ),
@@ -1098,7 +1098,7 @@ class TransactionListScreenState extends State<TransactionListScreen> {
                                           "Apply",
                                           style: TextStyle(
                                             color: Colors.white,
-                                            fontWeight: FontWeight.w600,
+                                            fontWeight: FontWeight.w500,
                                             fontSize: 13,
                                           ),
                                         ),

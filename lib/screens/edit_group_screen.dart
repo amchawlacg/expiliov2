@@ -577,7 +577,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               letterSpacing: 0.5,
             ),
           ),
@@ -590,7 +590,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             builder: (context, isActive) => AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               padding: const EdgeInsets.symmetric(
-                horizontal: 16,
+                horizontal: 10,
                 vertical: 14,
               ),
               decoration: BoxDecoration(
@@ -619,7 +619,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                           "Settle My Share",
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -653,7 +653,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             builder: (context, isActive) => AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               padding: const EdgeInsets.symmetric(
-                horizontal: 16,
+                horizontal: 10,
                 vertical: 14,
               ),
               decoration: BoxDecoration(
@@ -682,7 +682,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                           "Settle All Balances",
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -716,7 +716,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             builder: (context, isActive) => AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               padding: const EdgeInsets.symmetric(
-                horizontal: 16,
+                horizontal: 10,
                 vertical: 14,
               ),
               decoration: BoxDecoration(
@@ -745,7 +745,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                           "Clear Data",
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -774,9 +774,12 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     );
   }
 
-  Widget _buildCardContainer(List<Widget> children) {
+
+
+    Widget _buildCardContainer(List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: const EdgeInsets.symmetric(horizontal: 6),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: context.colors.card,
         borderRadius: BorderRadius.circular(20),
@@ -790,10 +793,11 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
       height: 1,
       thickness: 1,
       color: context.colors.cardLight.withValues(alpha: 0.6),
-      indent: 16,
-      endIndent: 16,
+      indent: 12,
+      endIndent: 12,
     );
   }
+
 
   Widget _buildInlineBadgeSelector() {
     final colors = context.colors;
@@ -889,7 +893,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     );
   }
 
-  Widget _buildCreateGroupMembersList() {
+    Widget _buildCreateGroupMembersList() {
     final colors = context.colors;
     final totalCount = _allDeviceContacts.length + 1;
 
@@ -902,24 +906,28 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
         // Current user (Self) tile - always selected, no click interaction
         if (itemIndex == 0) {
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
             child: Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 44,
+                  height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: colors.cardLight,
                     shape: BoxShape.circle,
+                    border: Border.all(
+                      color: colors.cardLight.withValues(alpha: 0.8),
+                      width: 1.0,
+                    ),
                   ),
                   child: SizedBox(
-                    width: 28,
-                    height: 28,
+                    width: 32,
+                    height: 32,
                     child: AppAvatar(
                       avatarIndex: _currentUserAvatarId,
                       fallbackName: _currentUserName,
-                      size: 28,
+                      size: 32,
                       isGroup: false,
                     ),
                   ),
@@ -930,12 +938,24 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                     "$_currentUserName (You)",
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                Icon(Icons.check_circle_rounded, color: colors.hero, size: 22),
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: colors.hero,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: colors.hero,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Icon(Icons.check, size: 14, color: Colors.white),
+                ),
               ],
             ),
           );
@@ -958,7 +978,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
           },
           builder: (context, isActive) => AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
             decoration: BoxDecoration(
               color: isActive
                   ? colors.cardLight.withValues(alpha: 0.5)
@@ -968,20 +988,24 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             child: Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 44,
+                  height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: colors.cardLight,
                     shape: BoxShape.circle,
+                    border: Border.all(
+                      color: colors.cardLight.withValues(alpha: 0.8),
+                      width: 1.0,
+                    ),
                   ),
                   child: SizedBox(
-                    width: 28,
-                    height: 28,
+                    width: 32,
+                    height: 32,
                     child: AppAvatar(
                       avatarIndex: contact.avatarId,
                       fallbackName: contact.displayName,
-                      size: 28,
+                      size: 32,
                       isGroup: false,
                     ),
                   ),
@@ -995,8 +1019,8 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                         contact.displayName,
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       if (contact.customNickname.isNotEmpty &&
@@ -1014,7 +1038,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                   ),
                 ),
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
+                  duration: const Duration(milliseconds: 50),
                   width: 22,
                   height: 22,
                   decoration: BoxDecoration(
@@ -1039,7 +1063,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     );
   }
 
- Widget _buildEditGroupMembersList() {
+   Widget _buildEditGroupMembersList() {
     final colors = context.colors;
 
     final activeMembers = _currentGroupMembers.where((m) {
@@ -1094,7 +1118,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
             onTap: isSelf ? null : () => _handleMemberRowTap(member),
             builder: (context, isActive) => AnimatedContainer(
               duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
               decoration: BoxDecoration(
                 color: isActive && !isSelf
                     ? colors.cardLight.withValues(alpha: 0.5)
@@ -1104,20 +1128,24 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
               child: Row(
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: 44,
+                    height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: colors.cardLight,
                       shape: BoxShape.circle,
+                      border: Border.all(
+                        color: colors.cardLight.withValues(alpha: 0.8),
+                        width: 1.0,
+                      ),
                     ),
                     child: SizedBox(
-                      width: 28,
-                      height: 28,
+                      width: 32,
+                      height: 32,
                       child: AppAvatar(
                         avatarIndex: memberAvatarId,
                         fallbackName: member.displayName,
-                        size: 28,
+                        size: 32,
                         isGroup: false,
                       ),
                     ),
@@ -1128,8 +1156,8 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                       displayName,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
@@ -1173,7 +1201,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
         onTap: _openAddMemberSheet,
         builder: (context, isActive) => AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
           decoration: BoxDecoration(
             color: isActive
                 ? colors.cardLight.withValues(alpha: 0.5)
@@ -1183,8 +1211,8 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
           child: Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 44,
+                height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colors.hero.withValues(alpha: 0.12),
@@ -1192,7 +1220,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                 ),
                 child: Icon(
                   Icons.add_rounded,
-                  size: 20,
+                  size: 22,
                   color: colors.hero,
                 ),
               ),
@@ -1201,8 +1229,8 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                 "Add Member",
                 style: TextStyle(
                   color: colors.hero,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1459,7 +1487,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -1558,7 +1586,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                                     color: !canSubmit || _isSubmitting
                                         ? colors.textPrimary
                                         : Colors.white,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w500,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -1567,6 +1595,8 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                     ),
                   ),
                 ),
+              
+              
               ],
             ),
           ),
@@ -1669,6 +1699,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
           bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 16,
         ),
         child: Container(
+          clipBehavior: Clip.antiAlias,
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(sheetCtx).size.height * 0.75,
           ),
@@ -1731,28 +1762,48 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
                       builder: (context, isActive) => AnimatedContainer(
                         duration: const Duration(milliseconds: 150),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
+                          horizontal: 10,
+                          vertical: 14,
                         ),
-                        color: isActive
-                            ? colors.cardLight.withValues(alpha: 0.5)
-                            : Colors.transparent,
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? colors.cardLight.withValues(alpha: 0.5)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                         child: Row(
                           children: [
-                            AppAvatar(
-                              avatarIndex: contact.avatarId,
-                              fallbackName: contact.displayName,
-                              size: 32,
-                              isGroup: false,
+                            Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: colors.cardLight,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: colors.cardLight.withValues(alpha: 0.8),
+                                  width: 1.0,
+                                ),
+                              ),
+                              child: SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: AppAvatar(
+                                  avatarIndex: contact.avatarId,
+                                  fallbackName: contact.displayName,
+                                  size: 32,
+                                  isGroup: false,
+                                ),
+                              ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Text(
                                 contact.displayName,
                                 style: TextStyle(
                                   color: colors.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),

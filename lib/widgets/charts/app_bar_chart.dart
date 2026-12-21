@@ -19,7 +19,7 @@ class AppBarChart extends StatefulWidget {
     this.barColor,
     this.touchedBarColor,
     this.height = 220,
-    this.animationDuration = const Duration(milliseconds: 1200),
+    this.animationDuration = AppChartDefaults.entryDuration,
   });
 
   @override
@@ -41,7 +41,7 @@ class _AppBarChartState extends State<AppBarChart>
     );
     _animation = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutCubic,
+      curve: AppChartDefaults.entryCurve,
     );
     _controller.forward();
   }
@@ -49,15 +49,41 @@ class _AppBarChartState extends State<AppBarChart>
   @override
   void didUpdateWidget(covariant AppBarChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.animationDuration != widget.animationDuration) {
+      _controller.duration = widget.animationDuration;
+    }
+
     if (!mapEquals(oldWidget.data, widget.data)) {
+      touchedIndex = -1;
       _controller.forward(from: 0.0);
     }
   }
 
-  @override
-  void disposeWidget() {
-    _controller.dispose();
-    super.dispose();
+  double _niceInterval(double maxVal) {
+    if (maxVal <= 0) return 2.5;
+    final raw = maxVal / 4;
+    double magnitude = 1;
+    while (raw / magnitude >= 10) {
+      magnitude *= 10;
+    }
+    final normalized = raw / magnitude;
+    if (normalized <= 1) return 1 * magnitude;
+    if (normalized <= 2) return 2 * magnitude;
+    if (normalized <= 2.5) return 2.5 * magnitude;
+    if (normalized <= 5) return 5 * magnitude;
+    return 10 * magnitude;
+  }
+
+  String _formatAxisValue(double value) {
+    if (value == 0) return '${widget.currencySymbol}0';
+    if (value >= 1000000) {
+      return '${widget.currencySymbol}${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      final k = value / 1000;
+      return '${widget.currencySymbol}${k % 1 == 0 ? k.toInt() : k.toStringAsFixed(1)}k';
+    }
+    return '${widget.currencySymbol}${value.round()}';
   }
 
   @override
@@ -69,25 +95,43 @@ class _AppBarChartState extends State<AppBarChart>
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final baseTextStyle = DefaultTextStyle.of(context).style;
 
     if (widget.data.isEmpty) return const SizedBox.shrink();
 
     final keys = widget.data.keys.toList();
     final values = widget.data.values.toList();
-    final activeBarColor = widget.barColor ?? colors.primary;
-    final activeTouchedColor =
-        widget.touchedBarColor ?? colors.primary.withOpacity(0.7);
 
     final double maxY = values.reduce((a, b) => a > b ? a : b);
+    final double interval = _niceInterval(maxY);
+    final double niceMaxY = maxY == 0
+        ? 10.0
+        : ((maxY * 1.05) / interval).ceil() * interval;
+
+    final List<double> ticks = [
+      for (double v = 0; v <= niceMaxY + 0.0001; v += interval) v,
+    ];
+    final int maxLabelChars = ticks
+        .map((v) => _formatAxisValue(v).length)
+        .fold<int>(0, (a, b) => a > b ? a : b);
+    final double leftReservedSize =
+        (maxLabelChars * 7.5 + 10.0).clamp(40.0, 56.0);
+
+    final double barWidth = keys.length <= 2
+        ? 44.0
+        : (keys.length <= 5 ? 32.0 : (keys.length <= 8 ? 22.0 : 14.0));
 
     return AnimatedBuilder(
       animation: _animation,
       builder: (context, child) {
+        final hasActiveHover =
+            touchedIndex >= 0 && touchedIndex < keys.length;
+
         return SizedBox(
           height: widget.height,
           child: BarChart(
             BarChartData(
-              maxY: maxY == 0 ? 10 : maxY * 1.15,
+              maxY: niceMaxY,
               minY: 0,
               barTouchData: BarTouchData(
                 enabled: _animation.isCompleted,
@@ -121,15 +165,18 @@ class _AppBarChartState extends State<AppBarChart>
                   },
                 ),
                 touchCallback: (FlTouchEvent event, response) {
-                  setState(() {
-                    if (!event.isInterestedForInteractions ||
-                        response == null ||
-                        response.spot == null) {
-                      touchedIndex = -1;
-                      return;
+                  int nextIndex = -1;
+                  if (event.isInterestedForInteractions &&
+                      response != null &&
+                      response.spot != null) {
+                    final targetIdx = response.spot!.touchedBarGroupIndex;
+                    if (targetIdx >= 0 && targetIdx < keys.length) {
+                      nextIndex = targetIdx;
                     }
-                    touchedIndex = response.spot!.touchedBarGroupIndex;
-                  });
+                  }
+                  if (touchedIndex != nextIndex) {
+                    setState(() => touchedIndex = nextIndex);
+                  }
                 },
               ),
               titlesData: FlTitlesData(
@@ -138,8 +185,31 @@ class _AppBarChartState extends State<AppBarChart>
                     const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 topTitles:
                     const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                leftTitles:
-                    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: leftReservedSize,
+                    interval: interval,
+                    getTitlesWidget: (double value, TitleMeta meta) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 12.0),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            _formatAxisValue(value),
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 bottomTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -151,13 +221,17 @@ class _AppBarChartState extends State<AppBarChart>
                           value == index.toDouble()) {
                         return Padding(
                           padding: const EdgeInsets.only(top: 8.0),
-                          child: Text(
-                            keys[index],
-                            style: TextStyle(
-                              color: colors.textSecondary,
+                          child: AnimatedDefaultTextStyle(
+                            duration: AppChartDefaults.hoverDuration,
+                            curve: AppChartDefaults.hoverCurve,
+                            style: baseTextStyle.copyWith(
+                              color: index == touchedIndex
+                                  ? colors.textPrimary
+                                  : colors.textSecondary,
                               fontWeight: FontWeight.w600,
                               fontSize: 11,
                             ),
+                            child: Text(keys[index]),
                           ),
                         );
                       }
@@ -166,28 +240,47 @@ class _AppBarChartState extends State<AppBarChart>
                   ),
                 ),
               ),
-              gridData: const FlGridData(show: false),
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: interval,
+                getDrawingHorizontalLine: (value) => FlLine(
+                  color: colors.border.withOpacity(0.5),
+                  strokeWidth: 1,
+                ),
+              ),
               borderData: FlBorderData(show: false),
               barGroups: List.generate(keys.length, (i) {
                 final animatedY = values[i] * _animation.value;
+                final barBaseColor =
+                    widget.barColor ?? AppColors.chartColorAt(i);
+                final isThisHovered = i == touchedIndex;
+                final isDimmed = hasActiveHover && !isThisHovered;
+                final barDisplayColor = isThisHovered
+                    ? (widget.touchedBarColor ?? barBaseColor)
+                    : (isDimmed
+                        ? barBaseColor.withValues(
+                            alpha: AppChartDefaults.inactiveOpacity,
+                          )
+                        : barBaseColor);
 
                 return BarChartGroupData(
                   x: i,
                   barRods: [
                     BarChartRodData(
                       toY: animatedY,
-                      color: i == touchedIndex
-                          ? activeTouchedColor
-                          : activeBarColor,
-                      width: 14,
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(5)),
+                      color: barDisplayColor,
+                      width: barWidth,
+                      borderRadius: BorderRadius.zero,
                     ),
                   ],
                 );
               }),
             ),
-            duration: Duration.zero,
+            duration: _animation.isCompleted
+                ? AppChartDefaults.hoverDuration
+                : Duration.zero,
+            curve: AppChartDefaults.hoverCurve,
           ),
         );
       },

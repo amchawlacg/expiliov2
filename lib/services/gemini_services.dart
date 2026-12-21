@@ -10,6 +10,7 @@ import '../models/transaction.dart';
 import '../models/spending_query_models.dart';
 import '../models/message.dart';
 import '../constants/env_config.dart';
+import '../constants/expense_categories.dart';
 import 'preference_service.dart';
 
 class GeminiService {
@@ -48,8 +49,16 @@ class GeminiService {
         'type': 'STRING',
         'enum': ['Personal', 'Business'],
       },
-      'category': {'type': 'STRING', 'nullable': true},
-      'subcategory': {'type': 'STRING', 'nullable': true},
+      'category_pair': {
+        'type': 'STRING',
+        'enum': DefaultCategories.defaults
+            .expand(
+              (c) => (c.subcategories.isEmpty ? ['Other'] : c.subcategories)
+                  .map((sub) => '${c.name} > $sub'),
+            )
+            .toSet()
+            .toList(),
+      },
       'merchant': {'type': 'STRING', 'nullable': true},
       'payment_method': {'type': 'STRING', 'nullable': true},
       'payment_name': {'type': 'STRING', 'nullable': true},
@@ -61,6 +70,7 @@ class GeminiService {
       'currency',
       'transaction_type',
       'profile_type',
+      'category_pair',
       'date',
     ],
   };
@@ -78,14 +88,27 @@ class GeminiService {
       },
       'group_by': {
         'type': 'STRING',
-        'enum': ['profile_type', 'category', 'time'],
+        'enum': [
+          'profile_type',
+          'category',
+          'subcategory',
+          'merchant',
+          'payment_method',
+          'time',
+        ],
+      },
+      'category': {'type': 'STRING', 'nullable': true},
+      'payment_method': {'type': 'STRING', 'nullable': true},
+      'keywords': {
+        'type': 'ARRAY',
+        'items': {'type': 'STRING'},
       },
       'profile_type': {'type': 'STRING', 'nullable': true},
       'transaction_type': {'type': 'STRING', 'nullable': true},
       'start_date': {'type': 'STRING', 'nullable': true},
       'end_date': {'type': 'STRING', 'nullable': true},
     },
-    'required': ['chart_type', 'group_by'],
+    'required': ['chart_type', 'group_by', 'keywords'],
   };
 
   // ============================================================
@@ -317,15 +340,18 @@ Pick one action_type:
 
 - EXPORT: User asks to export/download CSV, spreadsheet,
   or file report of transactions.
+  In "message", write a short intro for a completed export (e.g., "Here is your CSV export:"). Never say you are preparing it or ask the user to wait.
 
 - CHART: User asks for a chart, graph, plot, trend,
   or visual comparison (pie, bar, line).
+  In "message", write a short intro for a completed chart (e.g., "Here is your spending breakdown:"). Never say you are generating it or ask the user to wait.
 
 - ADD_DRAFT: User logs a new expense, income, or transfer.
   In "message", state that you are opening a transaction draft for review (do not claim it is already logged or saved).
 
 - QUERY: User asks text questions about past transactions,
   totals, top categories, or merchants.
+  In "message", write a short intro for already-fetched results (e.g., "Here is your summary:"). Never say you are calculating, checking, or ask the user to wait.
 
 - NONE: General chat, greetings, or finance advice
   unrelated to user records.
@@ -381,18 +407,8 @@ Rules:
 - Default profile_type to "Personal" unless business/work
   is mentioned.
 - Default payment_method to "Cash" if not specified.
-- Pick "category" and "subcategory" STRICTLY from this list:
-  - Food: Restaurant, Groceries, Coffee, Other
-  - Transport: Fuel, Taxi, Public Transport, Other
-  - Shopping: Clothes, Electronics, Personal, Other
-  - Bills: Electricity, Internet, Phone, Other
-  - Health: Medicine, Doctor, Fitness, Other
-  - Education: Books, Courses, Fees, Other
-  - Loan: EMI, Credit Card Payment, Personal Loan, Other
-  - Business: Software, Equipment, Marketing, Office, Other
-  - Transfer: Bank Transfer, Savings, Business, Other
-  - Other: Other
-- For transfers, use category "Transfer" (or "Other" if unsure).
+- Pick the best matching "category_pair" from the schema enum.
+- For transfers, pick a "Transfer > ..." pair (or "Other > Other" if unsure).
 ''';
 
     final json = await _callGemini(
@@ -429,7 +445,21 @@ Rules:
         ? currencyValue
         : defaultCurrency;
 
-    final subCat = json['subcategory']?.toString().trim();
+    final transactionType =
+        (json['transaction_type'] as String?)?.toLowerCase() ?? 'expense';
+
+    String resolvedCategory =
+        transactionType == 'transfer' ? 'Transfer' : 'Other';
+    String resolvedSubCategory = 'Other';
+
+    final rawPair = json['category_pair']?.toString().trim();
+    if (rawPair != null && rawPair.contains('>')) {
+      final parts = rawPair.split('>');
+      final catPart = parts[0].trim();
+      final subPart = parts.sublist(1).join('>').trim();
+      if (catPart.isNotEmpty) resolvedCategory = catPart;
+      if (subPart.isNotEmpty) resolvedSubCategory = subPart;
+    }
 
     return TransactionModel(
       userId: FirebaseAuth.instance.currentUser?.uid ?? 'local_user',
@@ -437,19 +467,15 @@ Rules:
       currency: currency,
       exchangeRate: 1.0,
       baseAmount: rawAmount,
-      transactionType:
-          (json['transaction_type'] as String?)?.toLowerCase() ?? 'expense',
+      transactionType: transactionType,
       profileType: json['profile_type'] as String? ?? 'Personal',
-      category: (json['category'] as String?)?.trim().isNotEmpty == true
-          ? json['category'] as String
-          : ((json['transaction_type'] as String?)?.toLowerCase() == 'transfer'
-              ? 'Transfer'
-              : 'Other'),
-      subCategory: (subCat != null && subCat.isNotEmpty) ? subCat : null,
+      category: resolvedCategory,
+      subCategory: resolvedSubCategory,
       merchant: json['merchant'] as String?,
       paymentMethod: json['payment_method'] as String? ?? 'Cash',
       paymentName: json['payment_name'] as String?,
-      note: json['note'] as String? ?? subCat,
+      note: json['note'] as String? ??
+          (resolvedSubCategory != 'Other' ? resolvedSubCategory : null),
       date: parsedDate,
       source: 'chat',
       createdAt: now,
@@ -462,27 +488,29 @@ Rules:
   // ============================================================
 
   Future<ChartIntent?> _extractChartIntent(String prompt) async {
+    final now = DateTime.now();
+    final monthStart =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
+    final lastDay = DateTime(now.year, now.month + 1, 0).day;
+    final monthEnd =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${lastDay.toString().padLeft(2, '0')}';
+
     final systemPrompt =
         '''
 Extract chart parameters.
 
 Today: ${_todayIso()}.
 Dates: YYYY-MM-DD.
+If no timeframe is mentioned, default start_date="$monthStart" and end_date="$monthEnd" (keep null for all-time/overall).
 
 Rules:
-- chart_type: "pie" for proportions/personal-vs-business,
-  "bar" for category comparisons,
-  "line" for trends over time.
-
-- group_by: "profile_type" for personal vs business,
-  "time" for daily/chronological trends,
-  "category" for categories.
-
-- profile_type: "Personal" or "Business" if filtered,
-  else null.
-
-- transaction_type: "expense" or "income"
-  (default "expense").
+- chart_type: "pie" for proportions/shares, "bar" for comparisons, "line" for trends over time.
+- group_by: match the requested breakdown dimension ("subcategory" for subcategories or items inside one category, "merchant" for stores/vendors, "payment_method" for cash/card/UPI, "profile_type" for personal vs business, "time" for daily/chronological trends, else "category").
+- category: set if scoped to a single parent category (e.g. "Food"), else null.
+- payment_method: set if filtered to a specific method, else null.
+- keywords: specific item, subcategory, or merchant filter words (empty list if general).
+- profile_type: "Personal" or "Business" if filtered, else null.
+- transaction_type: "expense" or "income" (default "expense").
 ''';
 
     final json = await _callGemini(
@@ -513,6 +541,13 @@ Rules:
     String prompt, {
     bool isExport = false,
   }) async {
+    final now = DateTime.now();
+    final monthStart =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
+    final lastDay = DateTime(now.year, now.month + 1, 0).day;
+    final monthEnd =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${lastDay.toString().padLeft(2, '0')}';
+
     final exportRule = isExport
         ? '''
 This is a CSV EXPORT request.
@@ -520,11 +555,14 @@ Exclude words like "export", "csv", "transactions", "file"
 from keywords.
 Keep transaction_type null unless "expense" or "income"
 is explicitly requested.
+Leave start_date and end_date null unless a timeframe is explicitly mentioned.
 '''
         : '''
 Pick the matching intent_type:
 spending_summary, period_overview, top_categories,
 top_merchants, list_transactions.
+
+If no timeframe is mentioned, default start_date="$monthStart" and end_date="$monthEnd" (keep null for all-time/overall or list_transactions).
 ''';
 
     final systemPrompt =

@@ -510,7 +510,7 @@ Widget _buildFloatingInputDock() {
           isSending: _isSending || _isContactDisconnected,
           hintText: _isContactDisconnected
               ? 'Connect again in order to send new transactions'
-              : 'Ask or log: "$_currentContactName paid 20 for coffee"',
+              : 'Ask Expillio',
           onSend: (text, attachment) async {
             if (_isContactDisconnected) return;
             setState(() => _isSending = true);

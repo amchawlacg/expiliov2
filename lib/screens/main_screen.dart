@@ -114,7 +114,10 @@ class _MainScreenState extends State<MainScreen> {
                 ),
 
                 // Center: Add Button
-                _buildAddButton(colors),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _buildAddButton(colors),
+                ),
 
                 // 2: Insights
                 _navItem(
@@ -151,8 +154,8 @@ class _MainScreenState extends State<MainScreen> {
             AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               curve: Curves.easeInOut,
-              width: 46,
-              height: 46,
+              width: 54,
+              height: 54,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isActive ? colors.heroLight : colors.hero,
@@ -160,8 +163,8 @@ class _MainScreenState extends State<MainScreen> {
               ),
               child: SvgPicture.asset(
                 'assets/icons/components/add.svg',
-                width: 40,
-                height: 40,
+                width: 48,
+                height: 48,
                 colorFilter: const ColorFilter.mode(
                   Colors.white,
                   BlendMode.srcIn,
@@ -174,7 +177,7 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _navItem({
+     Widget _navItem({
     required int index,
     required String icon,
     required String selectedIcon,
@@ -183,30 +186,47 @@ class _MainScreenState extends State<MainScreen> {
     final bool selected = selectedIndex == index;
     final colors = context.colors;
 
-    return TactileWrapper(
-      enableHaptics: true,
-      onTap: () => _onTabSelected(index),
-      builder: (context, isActive) => SizedBox(
-        width: 55,
-        child: Column(
+    return Expanded(
+      child: TactileWrapper(
+        enableHaptics: true,
+        onTap: () => _onTabSelected(index),
+        builder: (context, isActive) => Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SvgPicture.asset(
-              selected ? selectedIcon : icon,
-              height: 22,
-              width: 22,
-              colorFilter: ColorFilter.mode(
-                selected ? colors.textPrimary : colors.textSecondary,
-                BlendMode.srcIn,
+            AnimatedScale(
+              // Only scales based on selected state, ignoring hover/press
+              scale: selected ? 1.2 : 1.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(opacity: animation, child: child);
+                },
+                child: SvgPicture.asset(
+                  selected ? selectedIcon : icon,
+                  key: ValueKey<bool>(selected),
+                  height: 24,
+                  width: 24,
+                  colorFilter: ColorFilter.mode(
+                    selected ? colors.textPrimary : colors.textSecondary,
+                    BlendMode.srcIn,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 5),
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 180),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
+                fontWeight: FontWeight.w500, // Constant weight
                 color: selected ? colors.textPrimary : colors.textSecondary,
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
@@ -214,4 +234,6 @@ class _MainScreenState extends State<MainScreen> {
       ),
     );
   }
+
+
 }

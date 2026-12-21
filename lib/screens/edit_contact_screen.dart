@@ -500,7 +500,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               letterSpacing: 0.5,
             ),
           ),

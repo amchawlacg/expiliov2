@@ -14,6 +14,7 @@ class AppLineChart extends StatefulWidget {
   final Duration animationDuration;
   final EdgeInsetsGeometry padding;
   final bool showBottomTitles;
+  final bool showLeftTitles;
 
   const AppLineChart({
     super.key,
@@ -22,9 +23,10 @@ class AppLineChart extends StatefulWidget {
     this.lineColor,
     this.height = 220,
     this.showCurvedLine = true,
-    this.animationDuration = const Duration(milliseconds: 1400),
+    this.animationDuration = AppChartDefaults.entryDuration,
     this.padding = EdgeInsets.zero,
     this.showBottomTitles = false,
+    this.showLeftTitles = false,
   });
 
   @override
@@ -33,6 +35,7 @@ class AppLineChart extends StatefulWidget {
 
 class _AppLineChartState extends State<AppLineChart>
     with SingleTickerProviderStateMixin {
+  int touchedIndex = -1;
   late AnimationController _controller;
   late Animation<double> _animation;
 
@@ -45,7 +48,7 @@ class _AppLineChartState extends State<AppLineChart>
     );
     _animation = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeInOutCubic,
+      curve: AppChartDefaults.entryCurve,
     );
     _controller.forward();
   }
@@ -53,7 +56,12 @@ class _AppLineChartState extends State<AppLineChart>
   @override
   void didUpdateWidget(covariant AppLineChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.animationDuration != widget.animationDuration) {
+      _controller.duration = widget.animationDuration;
+    }
+
     if (!mapEquals(oldWidget.data, widget.data)) {
+      touchedIndex = -1;
       _controller.forward(from: 0.0);
     }
   }
@@ -64,18 +72,77 @@ class _AppLineChartState extends State<AppLineChart>
     super.dispose();
   }
 
+  double _niceInterval(double maxVal) {
+    if (maxVal <= 0) return 2.5;
+    final raw = maxVal / 4;
+    double magnitude = 1;
+    while (raw / magnitude >= 10) {
+      magnitude *= 10;
+    }
+    final normalized = raw / magnitude;
+    if (normalized <= 1) return 1 * magnitude;
+    if (normalized <= 2) return 2 * magnitude;
+    if (normalized <= 2.5) return 2.5 * magnitude;
+    if (normalized <= 5) return 5 * magnitude;
+    return 10 * magnitude;
+  }
+
+  String _formatAxisValue(double value) {
+    if (value == 0) return '${widget.currencySymbol}0';
+    if (value >= 1000000) {
+      return '${widget.currencySymbol}${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      final k = value / 1000;
+      return '${widget.currencySymbol}${k % 1 == 0 ? k.toInt() : k.toStringAsFixed(1)}k';
+    }
+    return '${widget.currencySymbol}${value.round()}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final baseTextStyle = DefaultTextStyle.of(context).style;
 
     if (widget.data.isEmpty) return const SizedBox.shrink();
 
     final keys = widget.data.keys.toList();
     final values = widget.data.values.toList();
-    final activeColor = widget.lineColor ?? colors.primary;
+    final activeColor = widget.lineColor ?? colors.hero;
     final double maxY = values.reduce((a, b) => a > b ? a : b);
     final double minY = values.reduce((a, b) => a < b ? a : b);
     final int totalPoints = values.length;
+
+    final double yInterval = _niceInterval(maxY);
+    final double chartMinY = minY > 0 ? 0 : minY;
+    final double chartMaxY = maxY == 0
+        ? 10.0
+        : (widget.showLeftTitles
+            ? ((maxY * 1.05) / yInterval).ceil() * yInterval
+            : maxY);
+
+    final List<double> yTicks = [
+      for (double v = chartMinY; v <= chartMaxY + 0.0001; v += yInterval) v,
+    ];
+    final int maxLabelChars = yTicks
+        .map((v) => _formatAxisValue(v).length)
+        .fold<int>(0, (a, b) => a > b ? a : b);
+    final double leftReservedSize =
+        (maxLabelChars * 7.5 + 10.0).clamp(40.0, 56.0);
+
+    final Set<int> visibleXIndices = {};
+    if (keys.length <= 5) {
+      for (int i = 0; i < keys.length; i++) {
+        visibleXIndices.add(i);
+      }
+    } else {
+      const int maxLabels = 5;
+      for (int i = 0; i < maxLabels; i++) {
+        visibleXIndices.add(
+          ((keys.length - 1) * i / (maxLabels - 1)).round(),
+        );
+      }
+    }
 
     return AnimatedBuilder(
       animation: _animation,
@@ -116,10 +183,48 @@ class _AppLineChartState extends State<AppLineChart>
                 maxX: (totalPoints - 1).toDouble() > 0
                     ? (totalPoints - 1).toDouble()
                     : 1.0,
-                minY: minY > 0 ? 0 : minY,
-                maxY: maxY == 0 ? 10 : maxY,
+                minY: chartMinY,
+                maxY: chartMaxY,
                 lineTouchData: LineTouchData(
                   enabled: _animation.isCompleted,
+                  getTouchedSpotIndicator:
+                      (LineChartBarData barData, List<int> spotIndexes) {
+                    return spotIndexes.map((spotIndex) {
+                      return TouchedSpotIndicatorData(
+                        FlLine(
+                          color: colors.border,
+                          strokeWidth: 1,
+                          dashArray: [4, 4],
+                        ),
+                        FlDotData(
+                          show: true,
+                          getDotPainter: (spot, percent, barData, index) =>
+                              FlDotCirclePainter(
+                            radius: 5.5,
+                            color: activeColor,
+                            strokeWidth: 2,
+                            strokeColor: colors.card,
+                          ),
+                        ),
+                      );
+                    }).toList();
+                  },
+                  touchCallback:
+                      (FlTouchEvent event, LineTouchResponse? response) {
+                    int nextIndex = -1;
+                    if (event.isInterestedForInteractions &&
+                        response != null &&
+                        response.lineBarSpots != null &&
+                        response.lineBarSpots!.isNotEmpty) {
+                      final targetIdx = response.lineBarSpots!.first.x.round();
+                      if (targetIdx >= 0 && targetIdx < keys.length) {
+                        nextIndex = targetIdx;
+                      }
+                    }
+                    if (touchedIndex != nextIndex) {
+                      setState(() => touchedIndex = nextIndex);
+                    }
+                  },
                   touchTooltipData: LineTouchTooltipData(
                     getTooltipColor: (_) => colors.cardLight,
                     tooltipBorder: BorderSide(color: colors.border, width: 1),
@@ -154,9 +259,11 @@ class _AppLineChartState extends State<AppLineChart>
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  horizontalInterval: maxY > 0 ? maxY / 3 : 1,
+                  horizontalInterval: widget.showLeftTitles
+                      ? yInterval
+                      : (maxY > 0 ? maxY / 3 : 1),
                   getDrawingHorizontalLine: (value) => FlLine(
-                    color: colors.divider.withOpacity(0.5),
+                    color: colors.border.withOpacity(0.5),
                     strokeWidth: 1,
                   ),
                 ),
@@ -165,26 +272,61 @@ class _AppLineChartState extends State<AppLineChart>
                       const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                   topTitles:
                       const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  leftTitles:
-                      const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: widget.showLeftTitles,
+                      reservedSize:
+                          widget.showLeftTitles ? leftReservedSize : 0,
+                      interval: yInterval,
+                      getTitlesWidget: (value, meta) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 12.0),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              _formatAxisValue(value),
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w500,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: widget.showBottomTitles,
                       reservedSize: widget.showBottomTitles ? 28 : 0,
+                      interval: 1,
                       getTitlesWidget: (value, meta) {
                         final index = value.toInt();
                         if (index >= 0 &&
                             index < keys.length &&
-                            value == index.toDouble()) {
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(
-                              keys[index],
-                              style: TextStyle(
-                                color: colors.textSecondary,
+                            value == index.toDouble() &&
+                            visibleXIndices.contains(index)) {
+                          return SideTitleWidget(
+                            meta: meta,
+                            space: 8,
+                            fitInside: SideTitleFitInsideData.fromTitleMeta(
+                              meta,
+                              distanceFromEdge: 0,
+                            ),
+                            child: AnimatedDefaultTextStyle(
+                              duration: AppChartDefaults.hoverDuration,
+                              curve: AppChartDefaults.hoverCurve,
+                              style: baseTextStyle.copyWith(
+                                color: index == touchedIndex
+                                    ? colors.textPrimary
+                                    : colors.textSecondary,
                                 fontWeight: FontWeight.w600,
                                 fontSize: 11,
                               ),
+                              child: Text(keys[index]),
                             ),
                           );
                         }

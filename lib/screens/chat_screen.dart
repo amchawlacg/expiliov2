@@ -230,6 +230,21 @@ class _ChatScreenState extends State<ChatScreen> {
     return rows.map((r) => TransactionModel.fromMap(r)).toList();
   }
 
+  Future<void> _handleCardsPromptResponse(
+    int messageIndex,
+    MessageModel message, {
+    required bool showCards,
+  }) async {
+    final newState = showCards ? 'shown' : 'dismissed';
+    setState(() {
+      messages[messageIndex] = message.copyWith(cardsState: newState);
+    });
+    await chatService.updateMessageCardsState(message, newState);
+    if (showCards && messageIndex == messages.length - 1) {
+      _scrollToBottom();
+    }
+  }
+
   void _scrollToBottom({bool animated = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!scrollController.hasClients) return;
@@ -365,15 +380,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
         final TransactionModel? savedTransaction =
             await Navigator.push<TransactionModel>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AddTransactionScreen(
-              draftTransaction: result!.draftTransaction,
-              initialAttachments: attachment != null ? [attachment] : null,
-              returnTransaction: true,
-            ),
-          ),
-        );
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddTransactionScreen(
+                  draftTransaction: result!.draftTransaction,
+                  initialAttachments: attachment != null ? [attachment] : null,
+                  returnTransaction: true,
+                ),
+              ),
+            );
 
         await chatService.recordDraftOutcome(
           savedTransaction: savedTransaction,
@@ -458,7 +473,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                           style: TextStyle(
                                             color: context.colors.textPrimary,
                                             fontSize: 17,
-                                            fontWeight: FontWeight.w600,
+                                            fontWeight: FontWeight.w500,
                                           ),
                                         ),
                                         const SizedBox(height: 6),
@@ -699,6 +714,12 @@ class _ChatScreenState extends State<ChatScreen> {
                               final isExpanded = _expandedIndices.contains(
                                 index,
                               );
+                              final showCardsPrompt =
+                                  !isUser &&
+                                  isLastMessage &&
+                                  !isSending &&
+                                  message.transactionIds.isNotEmpty &&
+                                  message.cardsState == 'prompt';
 
                               return Column(
                                 crossAxisAlignment: isUser
@@ -718,14 +739,15 @@ class _ChatScreenState extends State<ChatScreen> {
                                               .toList();
 
                                           return Container(
-                                            margin: const EdgeInsets.only(
+                                            margin: EdgeInsets.only(
                                               top: 4,
-                                              bottom: 4,
+                                              bottom: showCardsPrompt ? 0 : 4,
                                               left: 16,
                                               right: 16,
                                             ),
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 8,
+                                            padding: EdgeInsets.only(
+                                              top: 8,
+                                              bottom: showCardsPrompt ? 4 : 8,
                                             ),
                                             child: Column(
                                               crossAxisAlignment:
@@ -1077,7 +1099,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                         top: 6,
                                         bottom: 8,
                                       ),
-                                      padding: const EdgeInsets.all(14),
+                                      padding: const EdgeInsets.only(
+                                        left: 10,
+                                        top: 30,
+                                        right: 14,
+                                        bottom: 14,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: context.colors.card,
                                         borderRadius: BorderRadius.circular(16),
@@ -1102,6 +1129,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 currencySymbol:
                                                     chart.currencySymbol,
                                                 showBottomTitles: true,
+                                                showLeftTitles: true,
                                               );
                                             case 'pie':
                                             default:
@@ -1317,8 +1345,132 @@ class _ChatScreenState extends State<ChatScreen> {
                                       ),
                                     ),
 
+                                  if (showCardsPrompt)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 16,
+                                        right: 16,
+                                        top: 0,
+                                        bottom: 10,
+                                      ),
+                                      child: Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 4,
+                                            ),
+                                            child: Text(
+                                              message.transactionIds.length == 1
+                                                  ? "Show transaction?"
+                                                  : "Show transactions?",
+                                              style: TextStyle(
+                                                color: context
+                                                    .colors
+                                                    .chatBubbleBotText,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                          TactileWrapper(
+                                            enableHaptics: true,
+                                            onTap: () =>
+                                                _handleCardsPromptResponse(
+                                                  index,
+                                                  message,
+                                                  showCards: true,
+                                                ),
+                                            builder: (context, isActive) =>
+                                                AnimatedContainer(
+                                                  duration: const Duration(
+                                                    milliseconds: 150,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: isActive
+                                                        ? context
+                                                              .colors
+                                                              .heroLight
+                                                        : context.colors.hero,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                  ),
+                                                  child: const Text(
+                                                    "Yes",
+                                                    style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                          ),
+                                          TactileWrapper(
+                                            enableHaptics: true,
+                                            onTap: () =>
+                                                _handleCardsPromptResponse(
+                                                  index,
+                                                  message,
+                                                  showCards: false,
+                                                ),
+                                            builder: (context, isActive) =>
+                                                AnimatedContainer(
+                                                  duration: const Duration(
+                                                    milliseconds: 150,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: isActive
+                                                        ? context
+                                                              .colors
+                                                              .cardLight
+                                                        : context.colors.card,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: context
+                                                          .colors
+                                                          .cardLight,
+                                                      width: 1,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    "No",
+                                                    style: TextStyle(
+                                                      color: context
+                                                          .colors
+                                                          .textPrimary,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+
                                   if (!isUser &&
-                                      message.transactionIds.isNotEmpty)
+                                      message.transactionIds.isNotEmpty &&
+                                      (message.cardsState ?? 'shown') ==
+                                          'shown')
                                     FutureBuilder<List<TransactionModel>>(
                                       future: _fetchTransactionsByIds(
                                         message.transactionIds,

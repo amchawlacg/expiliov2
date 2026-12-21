@@ -140,6 +140,7 @@ class ChatService {
       ChatChartData? chartPayload;
       bool shouldExport = false;
       String? exportFilePath;
+      String? cardsState;
 
       try {
         // 5. Handle ADD_DRAFT (User logs an expense/income)
@@ -160,11 +161,18 @@ class ChatService {
           final String symbol = await PreferencesService.getBaseCurrencySymbol();
 
           if (queryOutput is SpendingSummary) {
-            final countText =
-                queryOutput.transactionCount == 1 ? "entry" : "entries";
-            assistantReply =
-                "$assistantReply\n\nTotal: $symbol${queryOutput.totalAmount.toStringAsFixed(2)} across ${queryOutput.transactionCount} $countText.";
+            final intent = aiResult.queryIntent!;
+            assistantReply = _formatSpendingSummaryReply(
+              intent,
+              queryOutput,
+              symbol,
+            );
             matchedTransactions = queryOutput.transactions;
+            if (matchedTransactions.isNotEmpty) {
+              cardsState = intent.intent == SpendingIntentType.listTransactions
+                  ? 'shown'
+                  : 'prompt';
+            }
           } else if (queryOutput is CashFlowSummary) {
             assistantReply =
                 "$assistantReply\n\nIncome: $symbol${queryOutput.totalIncome.toStringAsFixed(2)}\nExpense: $symbol${queryOutput.totalExpense.toStringAsFixed(2)}\nNet Savings: $symbol${queryOutput.netSavings.toStringAsFixed(2)}";
@@ -295,6 +303,7 @@ class ChatService {
         status: 'sent',
         chartData: chartPayload,
         exportFilePath: exportFilePath,
+        cardsState: cardsState,
       );
             // 7. Save assistant message (skip for addDraft; saved after user confirms/discards)
       if (draftToOpen == null) {
@@ -344,6 +353,131 @@ class ChatService {
     await _database.insertMessage(assistantMessage);
   }
 
+  Future<void> updateMessageCardsState(
+    MessageModel message,
+    String newState,
+  ) async {
+    if (message.id == null) return;
+    final updated = message.copyWith(cardsState: newState);
+    final db = await _database.database;
+    await db.update(
+      'messages',
+      {'metadata': updated.toMap()['metadata']},
+      where: 'id = ?',
+      whereArgs: [message.id],
+    );
+  }
+
+  String _formatSpendingSummaryReply(
+    SpendingQueryIntent intent,
+    SpendingSummary summary,
+    String symbol,
+  ) {
+    final period = _formatPeriodPhrase(intent.startDate, intent.endDate);
+    final periodPhrase = period.isNotEmpty ? ' $period' : '';
+    final topicPhrase = intent.keywords.isNotEmpty
+        ? ' on ${intent.keywords.join(', ')}'
+        : '';
+    final profilePhrase =
+        (intent.profileType != null && intent.profileType!.trim().isNotEmpty)
+            ? ' (${intent.profileType!.trim()})'
+            : '';
+
+    if (intent.intent == SpendingIntentType.listTransactions) {
+      if (summary.transactionCount == 0) {
+        return "You don't have any matching transactions$periodPhrase.";
+      }
+      final count = summary.transactionCount;
+      return count == 1
+          ? "Here is your 1 transaction$periodPhrase:"
+          : "Here are your $count transactions$periodPhrase:";
+    }
+
+    final verb = switch (intent.transactionType?.toLowerCase()) {
+      'income' => 'earned',
+      'transfer' => 'transferred',
+      _ => 'spent',
+    };
+
+    if (summary.transactionCount == 0) {
+      return "You haven't $verb anything$topicPhrase$periodPhrase$profilePhrase.";
+    }
+
+    return "You $verb $symbol${summary.totalAmount.toStringAsFixed(2)}$topicPhrase$periodPhrase$profilePhrase.";
+  }
+
+  String _formatPeriodPhrase(DateTime? start, DateTime? end) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    bool sameDay(DateTime a, DateTime b) =>
+        a.year == b.year && a.month == b.month && a.day == b.day;
+
+    final now = DateTime.now();
+
+    if (start != null && end != null) {
+      if (sameDay(start, end)) {
+        if (sameDay(start, now)) return 'today';
+        if (sameDay(start, now.subtract(const Duration(days: 1)))) {
+          return 'yesterday';
+        }
+        return 'on ${start.day} ${months[start.month - 1]} ${start.year}';
+      }
+
+      final lastDayCurrentMonth = DateTime(now.year, now.month + 1, 0).day;
+      if (start.year == now.year &&
+          start.month == now.month &&
+          start.day == 1 &&
+          end.year == now.year &&
+          end.month == now.month &&
+          (end.day == lastDayCurrentMonth || end.day == now.day)) {
+        return 'this month';
+      }
+
+      final prevMonth = DateTime(now.year, now.month - 1, 1);
+      final lastDayPrevMonth = DateTime(now.year, now.month, 0).day;
+      if (start.year == prevMonth.year &&
+          start.month == prevMonth.month &&
+          start.day == 1 &&
+          end.year == prevMonth.year &&
+          end.month == prevMonth.month &&
+          end.day == lastDayPrevMonth) {
+        return 'last month';
+      }
+
+      if (start.year == now.year &&
+          start.month == 1 &&
+          start.day == 1 &&
+          end.year == now.year &&
+          ((end.month == 12 && end.day == 31) || sameDay(end, now))) {
+        return 'this year';
+      }
+
+      final lastDayStartMonth = DateTime(start.year, start.month + 1, 0).day;
+      if (start.year == end.year &&
+          start.month == end.month &&
+          start.day == 1 &&
+          end.day == lastDayStartMonth) {
+        return 'in ${months[start.month - 1]} ${start.year}';
+      }
+
+      return 'from ${start.day} ${months[start.month - 1]} to ${end.day} ${months[end.month - 1]} ${end.year}';
+    }
+
+    if (start != null) {
+      if (start.year == now.year &&
+          start.month == now.month &&
+          start.day == 1) {
+        return 'this month';
+      }
+      return 'since ${start.day} ${months[start.month - 1]} ${start.year}';
+    }
+    if (end != null) {
+      return 'up to ${end.day} ${months[end.month - 1]} ${end.year}';
+    }
+    return '';
+  }
 
   Future<GeminiChatResult?> _resolvePresetPrompt(String text) async {
     // Normalize string: lowercase, unify curly quotes, trim trailing spaces
@@ -384,6 +518,8 @@ class ChatService {
           queryIntent: SpendingQueryIntent.fromJson({
             'intent_type': 'spending_summary',
             'intent': 'spending_summary',
+            'start_date': startOfMonth,
+            'end_date': endOfMonth,
             'keywords': ['food'],
             'transaction_type': 'expense',
           }),
