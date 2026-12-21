@@ -157,6 +157,59 @@ class GeminiService {
         '${now.day.toString().padLeft(2, '0')}';
   }
 
+  DateTime? _parseFlexibleDate(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.isEmpty) return null;
+
+    // 1. Standard ISO (YYYY-MM-DD or full ISO-8601)
+    final iso = DateTime.tryParse(cleaned);
+    if (iso != null) return iso;
+
+    // 2. Numeric: DD/MM/YYYY, MM/DD/YYYY, or YYYY/MM/DD (handles spaces like "01 / 02 / 2020")
+    final numMatch = RegExp(
+      r'^(\d{1,4})\s*[/\-\.]\s*(\d{1,2})\s*[/\-\.]\s*(\d{1,4})$',
+    ).firstMatch(cleaned);
+    if (numMatch != null) {
+      final a = int.parse(numMatch.group(1)!);
+      final b = int.parse(numMatch.group(2)!);
+      final c = int.parse(numMatch.group(3)!);
+
+      if (a > 31) return DateTime(a, b, c); // YYYY-MM-DD
+      final year = c < 100 ? 2000 + c : c;
+      if (a > 12) return DateTime(year, b, a); // DD/MM/YYYY
+      if (b > 12) return DateTime(year, a, b); // MM/DD/YYYY
+      return DateTime(year, b, a); // Default ambiguous to DD/MM/YYYY
+    }
+
+    // 3. Named months: "02 June, 2030" or "June 02, 2030"
+    const months = {
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    };
+
+    final dmy = RegExp(
+      r'^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$',
+    ).firstMatch(cleaned);
+    if (dmy != null) {
+      final m = months[dmy.group(2)!.toLowerCase().substring(0, 3)];
+      if (m != null) {
+        return DateTime(int.parse(dmy.group(3)!), m, int.parse(dmy.group(1)!));
+      }
+    }
+
+    final mdy = RegExp(
+      r'^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$',
+    ).firstMatch(cleaned);
+    if (mdy != null) {
+      final m = months[mdy.group(1)!.toLowerCase().substring(0, 3)];
+      if (m != null) {
+        return DateTime(int.parse(mdy.group(3)!), m, int.parse(mdy.group(2)!));
+      }
+    }
+
+    return null;
+  }
+
   Future<String> _resolveDefaultCurrency() async {
     final rawCurrency = await PreferencesService.getBaseCurrency();
 
@@ -402,10 +455,11 @@ Today: ${_todayIso()}.
 Default currency: $defaultCurrency.
 
 Rules:
-- Resolve relative dates ("today", "yesterday", "last Friday")
-  to YYYY-MM-DD.
-- Default profile_type to "Personal" unless business/work
-  is mentioned.
+- Default transaction_type to "expense" for receipts and invoices unless the user explicitly says it is income, payment received, or a refund.
+- For invoices/receipts, use the final Grand Total / Amount Paid as amount, the Invoice/Receipt Date (not Due Date) as date, and the seller/vendor ("From") as merchant.
+- Format all dates as YYYY-MM-DD (resolve relative dates like "today", "yesterday", "last Friday").
+- Return currency as a 3-letter ISO code (e.g. USD, INR, EUR).
+- Default profile_type to "Personal" unless business/work is mentioned or clearly a business invoice.
 - Default payment_method to "Cash" if not specified.
 - Pick the best matching "category_pair" from the schema enum.
 - For transfers, pick a "Transfer > ..." pair (or "Other > Other" if unsure).
@@ -430,7 +484,7 @@ Rules:
     final dateValue = json['date']?.toString().trim();
 
     if (dateValue != null && dateValue.isNotEmpty) {
-      final parsed = DateTime.tryParse(dateValue);
+      final parsed = _parseFlexibleDate(dateValue);
 
       if (parsed != null) {
         parsedDate = parsed;
