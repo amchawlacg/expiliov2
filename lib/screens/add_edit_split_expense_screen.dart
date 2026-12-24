@@ -229,8 +229,9 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
         ? draft.totalAmount.toInt().toString()
         : draft.totalAmount.toStringAsFixed(2);
 
-    // Pre-fill title, date, currency, and payer
+    // Pre-fill title, note, date, currency, and payer
     titleController.text = draft.title;
+    noteController.text = draft.note ?? "";
     selectedDate = draft.date;
     selectedCurrency = draft.currency;
     exchangeRate = draft.exchangeRate;
@@ -903,6 +904,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
         _existingCreatedAt = tx.createdAt;
         _auditHistory = tx.updateHistory ?? const [];
         titleController.text = tx.title;
+        noteController.text = tx.note ?? "";
         selectedDate = tx.date;
         paidBy = tx.paidByName;
         selectedCurrency = tx.currency; // ✅ Restore the transaction's currency
@@ -1076,11 +1078,14 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
 
     final now = DateTime.now();
 
+    final trimmedNote = noteController.text.trim();
+
     final tx = SharedTransactionModel(
       id: widget.expenseId ?? now.millisecondsSinceEpoch.toString(),
       contactId: widget.contactId,
       groupId: widget.groupId,
       title: title,
+      note: trimmedNote.isEmpty ? null : trimmedNote,
       totalAmount: parsedAmount,
       currency: selectedCurrency,
       exchangeRate: effectiveRate,
@@ -1594,6 +1599,9 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         readOnly: widget.isReadOnly,
                         hintText: "Add note",
                         svgAssetPath: 'assets/icons/addtransaction/note.svg',
+                        minLines: 1,
+                        maxLines: 5,
+                        keyboardType: TextInputType.multiline,
                       ),
                     ]),
                   ),
@@ -1612,7 +1620,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -1644,7 +1652,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
 
                 // 6. Save Action Button
                 Padding(
-                  padding: const EdgeInsets.only(top: 14, bottom: 56),
+                  padding: const EdgeInsets.only(top: 14, bottom: 24),
                   child: Center(
                     child: SizedBox(
                       width: 100,
@@ -1666,7 +1674,7 @@ class _AddEditSplitExpenseScreenState extends State<AddEditSplitExpenseScreen> {
                             "Save",
                             style: TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                               fontSize: 13,
                             ),
                           ),

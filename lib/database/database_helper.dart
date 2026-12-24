@@ -49,7 +49,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createDB,
       onUpgrade: _onUpgradeDB,
     );
@@ -225,6 +225,7 @@ class DatabaseHelper {
         group_id TEXT,
         contact_id TEXT,
         title TEXT NOT NULL,
+        note TEXT,
         total_amount REAL NOT NULL,
         currency TEXT NOT NULL DEFAULT 'USD',
         exchange_rate REAL NOT NULL DEFAULT 1.0,
@@ -257,9 +258,19 @@ class DatabaseHelper {
   ''');
   }
 
-  Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
+  /*Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
     // Fresh version 1 baseline: all tables and columns are created in _createDB.
+  }*/
+    Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      final cols = await db.rawQuery('PRAGMA table_info(shared_transactions)');
+      final hasNote = cols.any((c) => c['name'] == 'note');
+      if (!hasNote) {
+        await db.execute('ALTER TABLE shared_transactions ADD COLUMN note TEXT');
+      }
+    }
   }
+
 
   Future<void> _seedDefaultCurrencies(Database db) async {
     final now = DateTime.now().toIso8601String();

@@ -655,7 +655,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
         body: SafeArea(
           child: SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            padding: const EdgeInsets.only(top: 14, bottom: 20),
+            padding: const EdgeInsets.only(top: 14, bottom: 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -862,7 +862,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
 
                 // 3. Action Save Pill Button (100x38 centered)
                 Padding(
-                  padding: const EdgeInsets.only(top: 24, bottom: 20),
+                  padding: const EdgeInsets.only(top: 24, bottom: 24),
                   child: Center(
                     child: SizedBox(
                       width: 100,
@@ -901,7 +901,7 @@ class _EditContactScreenState extends State<EditContactScreen> {
                                     color: !canSubmit || _isSaving
                                         ? colors.textPrimary
                                         : Colors.white,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w500,
                                     fontSize: 13,
                                   ),
                                 ),

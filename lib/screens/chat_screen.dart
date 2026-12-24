@@ -27,8 +27,11 @@ import 'package:expilio_v2/widgets/chat_input_bar.dart';
 
 import 'profile/ProfileScreen.dart';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../services/ai_credit_service.dart';
+import '../services/pdf_unlock_service.dart';
+import 'statement_review_screen.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/tactile_wrapper.dart';
 
@@ -53,7 +56,7 @@ class _ChatScreenState extends State<ChatScreen> {
   // Tracks message indices that have been manually expanded
   final Set<int> _expandedIndices = {};
   bool _showStarterPrompts = false;
-  bool _isDismissingPills = false; // 👈 Add this line
+  bool _isDismissingPills = false;
 
   final List<String> _suggestedPrompts = [
     "What did I spend this month?",
@@ -82,7 +85,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _expandedIndices.clear();
           _expandedTransactionGroups.clear();
           _showStarterPrompts = false;
-          _isDismissingPills = false; // 👈 Add this line
+          _isDismissingPills = false;
         });
       }
     } catch (e) {
@@ -276,6 +279,701 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  bool _isPdfAttachment(MessageModel message) {
+    final type = message.attachmentType?.toLowerCase() ?? '';
+    final path = message.attachmentPath?.toLowerCase() ?? '';
+    return type.contains('pdf') || path.endsWith('.pdf');
+  }
+
+  Future<void> _openMessageAttachment(MessageModel message) async {
+    final path = message.attachmentPath;
+    if (path == null || path.isEmpty) return;
+
+    final file = File(path);
+    if (!await file.exists()) {
+      if (mounted) {
+        context.showSnackBar(
+          'Attachment file no longer exists on this device.',
+          type: SnackBarType.error,
+        );
+      }
+      return;
+    }
+
+    if (_isPdfAttachment(message)) {
+      await OpenFilex.open(path);
+      return;
+    }
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.75),
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(20),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(dialogContext).size.width * 0.9,
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.75,
+            ),
+            color: Colors.black,
+            child: InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 4.0,
+              child: Image.file(file, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUserAttachmentPreview(MessageModel message) {
+    final isPdf = _isPdfAttachment(message);
+    final previewPath =
+        (message.attachmentThumbnailPath != null &&
+            message.attachmentThumbnailPath!.isNotEmpty)
+        ? message.attachmentThumbnailPath!
+        : message.attachmentPath!;
+    final previewFile = File(previewPath);
+    final hasPreviewImage = previewFile.existsSync() &&
+        (!isPdf ||
+            (message.attachmentThumbnailPath != null &&
+                message.attachmentThumbnailPath!.isNotEmpty));
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 64, right: 16, bottom: 14),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: TactileWrapper(
+          enableHaptics: true,
+          onTap: () => _openMessageAttachment(message),
+          builder: (context, isActive) => Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              color: context.colors.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: context.colors.cardLight,
+                width: 1,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (hasPreviewImage)
+                  Image.file(
+                    previewFile,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Center(
+                      child: Icon(
+                        isPdf
+                            ? Icons.picture_as_pdf_rounded
+                            : Icons.image_not_supported_outlined,
+                        size: 32,
+                        color: isPdf
+                            ? context.colors.red
+                            : context.colors.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  Center(
+                    child: Icon(
+                      isPdf
+                          ? Icons.picture_as_pdf_rounded
+                          : Icons.insert_drive_file_outlined,
+                      size: 32,
+                      color: isPdf
+                          ? context.colors.red
+                          : context.colors.textSecondary,
+                    ),
+                  ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      color: Colors.black.withValues(
+                        alpha: isActive ? 0.03 : 0.0,
+                      ),
+                    ),
+                  ),
+                ),
+                if (isPdf)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'PDF',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _showPdfPasswordDialog() async {
+    final colors = context.colors;
+    final controller = TextEditingController();
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.card,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        title: Text(
+          "PDF Password Required",
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        content: SizedBox(
+          width: 320,
+          child: TextField(
+            controller: controller,
+            obscureText: true,
+            autofocus: true,
+            onSubmitted: (val) {
+              final pwd = val.trim();
+              if (pwd.isNotEmpty) {
+                Navigator.pop(ctx, pwd);
+              }
+            },
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: "Enter PDF password",
+              hintStyle: TextStyle(
+                color: colors.textSecondary.withValues(alpha: 0.5),
+                fontSize: 14,
+              ),
+              filled: true,
+              fillColor: colors.cardLight,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: colors.hero, width: 1.5),
+              ),
+            ),
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 16, 16),
+        actions: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TactileWrapper(
+                onTap: () => Navigator.pop(ctx, null),
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.cardLight
+                        : colors.cardLight.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Cancel",
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TactileWrapper(
+                enableHaptics: true,
+                onTap: () {
+                  final pwd = controller.text.trim();
+                  if (pwd.isNotEmpty) {
+                    Navigator.pop(ctx, pwd);
+                  }
+                },
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.heroBackground
+                        : colors.heroBackground.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Unlock",
+                    style: TextStyle(
+                      color: colors.hero,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    controller.dispose();
+    return result;
+  }
+
+  /// Prepares a PDF attachment locally (gets exact page count and prompts for password if locked).
+  /// Returns null if the user cancelled or the PDF could not be opened.
+  Future<PdfPrepareResult?> _preparePdfAttachment(String filePath) async {
+    PdfPrepareResult result = await PdfUnlockService.preparePdf(filePath);
+
+    while (result.needsPassword) {
+      if (!mounted) return null;
+
+      if (result.wrongPassword) {
+        context.showSnackBar(
+          'Incorrect password. Please try again.',
+          type: SnackBarType.error,
+        );
+      }
+
+      final password = await _showPdfPasswordDialog();
+      if (password == null || password.isEmpty) {
+        return null;
+      }
+
+      result = await PdfUnlockService.preparePdf(filePath, password: password);
+    }
+
+    if (result.errorMessage != null) {
+      if (mounted) {
+        context.showSnackBar(result.errorMessage!, type: SnackBarType.error);
+      }
+      return null;
+    }
+
+    return result;
+  }
+
+  TransactionModel _buildCombinedSingleDraft(List<TransactionModel> drafts) {
+    final first = drafts.first;
+    final double totalAmount = drafts.fold(0.0, (sum, t) => sum + t.amount);
+    final double totalBase = drafts.fold(0.0, (sum, t) => sum + t.baseAmount);
+
+    final lines = drafts.map((t) {
+      final label = (t.merchant?.trim().isNotEmpty == true)
+          ? t.merchant!.trim()
+          : (t.subCategory?.trim().isNotEmpty == true
+              ? t.subCategory!.trim()
+              : (t.category ?? 'Item'));
+      final amt = t.amount.toStringAsFixed(
+        t.amount.truncateToDouble() == t.amount ? 0 : 2,
+      );
+      return '• $label (${t.currency} $amt)';
+    }).join('\n');
+
+    final now = DateTime.now();
+    return TransactionModel(
+      userId: first.userId,
+      amount: totalAmount,
+      currency: first.currency,
+      exchangeRate: first.exchangeRate,
+      baseAmount: totalBase > 0 ? totalBase : totalAmount,
+      transactionType: first.transactionType,
+      profileType: first.profileType,
+      category: first.category,
+      subCategory: first.subCategory,
+      merchant: first.paymentName ?? first.merchant,
+      paymentMethod: first.paymentMethod,
+      paymentName: first.paymentName,
+      note: lines,
+      date: first.date,
+      source: 'chat',
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  AttachmentModel? _attachmentFromMessage(MessageModel msg) {
+    final path = msg.attachmentPath;
+    if (path == null || path.isEmpty) return null;
+    final file = File(path);
+    if (!file.existsSync()) return null;
+
+    final now = DateTime.now();
+    return AttachmentModel(
+      fileName: msg.attachmentName ?? path.split(Platform.pathSeparator).last,
+      localPath: path,
+      localThumbnailPath: msg.attachmentThumbnailPath,
+      fileType: msg.attachmentType ?? 'application/octet-stream',
+      fileSize: file.lengthSync(),
+      isSynced: false,
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  Future<void> _openStatementReview(MessageModel message) async {
+    final drafts = message.draftTransactions;
+    if (drafts == null || drafts.isEmpty || !mounted) return;
+
+    final bool wasLast = messages.isNotEmpty && messages.last.id == message.id;
+
+    final List<TransactionModel>? savedTransactions =
+        await Navigator.push<List<TransactionModel>>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StatementReviewScreen(draftTransactions: drafts),
+          ),
+        );
+
+    if (!mounted || savedTransactions == null || savedTransactions.isEmpty) {
+      return;
+    }
+
+    await chatService.markDraftMessageSaved(message, savedTransactions);
+
+    if (mounted) {
+      await loadMessages();
+      if (wasLast) _scrollToBottom();
+    }
+  }
+
+  Future<void> _openSingleCombinedDraft(MessageModel message) async {
+    final drafts = message.draftTransactions;
+    if (drafts == null || drafts.isEmpty || !mounted) return;
+
+    final bool wasLast = messages.isNotEmpty && messages.last.id == message.id;
+    final combined = _buildCombinedSingleDraft(drafts);
+    final attachment = _attachmentFromMessage(message);
+
+    final TransactionModel? savedTransaction =
+        await Navigator.push<TransactionModel>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddTransactionScreen(
+              draftTransaction: combined,
+              initialAttachments: attachment != null ? [attachment] : null,
+              returnTransaction: true,
+            ),
+          ),
+        );
+
+    if (!mounted || savedTransaction == null || savedTransaction.id == null) {
+      return;
+    }
+
+    await chatService.markDraftMessageSaved(message, [savedTransaction]);
+
+    if (mounted) {
+      await loadMessages();
+      if (wasLast) _scrollToBottom();
+    }
+  }
+
+  Future<void> _openSingleDraft(MessageModel message) async {
+    final drafts = message.draftTransactions;
+    if (drafts == null || drafts.isEmpty || !mounted) return;
+
+    final bool wasLast = messages.isNotEmpty && messages.last.id == message.id;
+    final attachment = _attachmentFromMessage(message);
+
+    final TransactionModel? savedTransaction =
+        await Navigator.push<TransactionModel>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddTransactionScreen(
+              draftTransaction: drafts.first,
+              initialAttachments: attachment != null ? [attachment] : null,
+              returnTransaction: true,
+            ),
+          ),
+        );
+
+    if (!mounted || savedTransaction == null || savedTransaction.id == null) {
+      return;
+    }
+
+    await chatService.markDraftMessageSaved(message, [savedTransaction]);
+
+    if (mounted) {
+      await loadMessages();
+      if (wasLast) _scrollToBottom();
+    }
+  }
+
+  Widget _buildNotSavedBadge(VoidCallback onTap) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 2, bottom: 10),
+      child: TactileWrapper(
+        enableHaptics: true,
+        onTap: onTap,
+        builder: (context, isActive) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: isActive
+                ? colors.redLight
+                : colors.redLight.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 13,
+                color: colors.red,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                "Not saved",
+                style: TextStyle(
+                  color: colors.red,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDraftPreview(MessageModel message) {
+    final colors = context.colors;
+    final drafts = message.draftTransactions!;
+    final bool isMultiple = drafts.length > 1;
+    final bool isPending = message.draftStatus == 'pending';
+    final bool showChoicePills = isMultiple && isPending && !isSending;
+
+    final VoidCallback onTapDraft = isMultiple
+        ? () => _openStatementReview(message)
+        : () => _openSingleDraft(message);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: isMultiple
+              ? Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Back rotated card 2
+                    Positioned.fill(
+                      child: Transform.translate(
+                        offset: const Offset(0, 6),
+                        child: Transform.rotate(
+                          angle: 0.032,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colors.cardLight.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: colors.cardLight,
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Back rotated card 1
+                    Positioned.fill(
+                      child: Transform.translate(
+                        offset: const Offset(0, 3),
+                        child: Transform.rotate(
+                          angle: -0.028,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colors.card.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: colors.cardLight,
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Front top card
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: colors.cardLight,
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: TransactionCard(
+                        transaction: drafts.first,
+                        onTap: onTapDraft,
+                        onDelete: () {},
+                      ),
+                    ),
+                  ],
+                )
+              : Container(
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: colors.cardLight,
+                      width: 1,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: TransactionCard(
+                    transaction: drafts.first,
+                    onTap: onTapDraft,
+                    onDelete: () {},
+                  ),
+                ),
+        ),
+        if (showChoicePills)
+          Padding(
+            padding: const EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 2,
+              bottom: 10,
+            ),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Text(
+                    "Store as multiple transactions?",
+                    style: TextStyle(
+                      color: colors.chatBubbleBotText,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                TactileWrapper(
+                  enableHaptics: true,
+                  onTap: () => _openStatementReview(message),
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isActive ? colors.heroLight : colors.hero,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      "Yes",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                TactileWrapper(
+                  enableHaptics: true,
+                  onTap: () => _openSingleCombinedDraft(message),
+                  builder: (context, isActive) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isActive ? colors.cardLight : colors.card,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: colors.cardLight,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      "No",
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          _buildNotSavedBadge(onTapDraft),
+      ],
+    );
+  }
+
   Future<void> sendMessage({
     MessageModel? retryMessage,
     String? overrideText,
@@ -293,6 +991,58 @@ class _ChatScreenState extends State<ChatScreen> {
       text = "Scan receipt";
     }
 
+    final effectiveAttachment =
+        attachment ??
+        (retryMessage?.attachmentPath != null &&
+                retryMessage!.attachmentPath!.isNotEmpty
+            ? AttachmentModel(
+                fileName:
+                    retryMessage.attachmentName ??
+                    retryMessage.attachmentPath!.split('/').last,
+                localPath: retryMessage.attachmentPath,
+                localThumbnailPath: retryMessage.attachmentThumbnailPath,
+                fileType: retryMessage.attachmentType ?? 'image/jpeg',
+                createdAt: retryMessage.createdAt,
+                updatedAt: retryMessage.createdAt,
+              )
+            : null);
+
+    // Prepare PDF locally (exact page count + password unlock if encrypted)
+    List<Uint8List>? preparedPdfPages;
+    int? preparedPdfPageCount;
+    final attachPath = effectiveAttachment?.localPath;
+    final isPdfAttach =
+        attachPath != null &&
+        attachPath.isNotEmpty &&
+        (attachPath.toLowerCase().endsWith('.pdf') ||
+            (effectiveAttachment?.fileType?.toLowerCase().contains('pdf') ??
+                false));
+
+    if (isPdfAttach) {
+      final prep = await _preparePdfAttachment(attachPath);
+      if (prep == null) {
+        return;
+      }
+      preparedPdfPages = prep.renderedPageImages;
+      preparedPdfPageCount = prep.pageCount;
+    }
+
+    // Convert any ignored pending draft prompt to "not_saved" before sending
+    if (messages.any((m) => m.draftStatus == 'pending')) {
+      await chatService.markPendingDraftsNotSaved();
+      if (mounted) {
+        setState(() {
+          messages = messages
+              .map(
+                (m) => m.draftStatus == 'pending'
+                    ? m.copyWith(draftStatus: 'not_saved')
+                    : m,
+              )
+              .toList();
+        });
+      }
+    }
+
     // 1. Instantiate the user message so it is in scope
     final userMessage =
         retryMessage ??
@@ -301,6 +1051,10 @@ class _ChatScreenState extends State<ChatScreen> {
           message: text,
           createdAt: DateTime.now(),
           status: 'sent',
+          attachmentPath: effectiveAttachment?.localPath,
+          attachmentName: effectiveAttachment?.fileName,
+          attachmentType: effectiveAttachment?.fileType,
+          attachmentThumbnailPath: effectiveAttachment?.localThumbnailPath,
         );
 
     if (retryMessage == null) {
@@ -363,7 +1117,9 @@ class _ChatScreenState extends State<ChatScreen> {
       final result = await chatService.sendMessage(
         text,
         existingFailedMessageId: retryMessage?.id,
-        attachment: attachment,
+        attachment: effectiveAttachment,
+        attachmentImagePages: preparedPdfPages,
+        attachmentPageCount: preparedPdfPageCount,
       );
 
       final freshMessages = await chatService.getMessages();
@@ -374,7 +1130,11 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       _scrollToBottom();
 
-      if (result?.draftTransaction != null && mounted) {
+      if (result?.draftTransactions != null &&
+          result!.draftTransactions!.isNotEmpty &&
+          mounted) {
+        _scrollToBottom();
+      } else if (result?.draftTransaction != null && mounted) {
         await Future.delayed(const Duration(milliseconds: 200));
         if (!mounted) return;
 
@@ -384,15 +1144,20 @@ class _ChatScreenState extends State<ChatScreen> {
               MaterialPageRoute(
                 builder: (_) => AddTransactionScreen(
                   draftTransaction: result!.draftTransaction,
-                  initialAttachments: attachment != null ? [attachment] : null,
+                  initialAttachments: effectiveAttachment != null
+                      ? [effectiveAttachment]
+                      : null,
                   returnTransaction: true,
                 ),
               ),
             );
 
         await chatService.recordDraftOutcome(
-          savedTransaction: savedTransaction,
-        );
+  savedTransaction: savedTransaction,
+  originalDraft: result!.draftTransaction,
+  attachment: effectiveAttachment,
+);
+
 
         if (mounted) {
           await loadMessages();
@@ -856,11 +1621,15 @@ class _ChatScreenState extends State<ChatScreen> {
                                                   .clamp(0.0, maxBubbleWidth)
                                             : maxBubbleWidth;
 
+                                        final hasAttachment =
+                                            message.attachmentPath != null &&
+                                            message.attachmentPath!.isNotEmpty;
+
                                         return Container(
                                           width: exactBubbleWidth,
-                                          margin: const EdgeInsets.only(
+                                          margin: EdgeInsets.only(
                                             top: 24,
-                                            bottom: 20,
+                                            bottom: hasAttachment ? 6 : 20,
                                             left: 64,
                                             right: 16,
                                           ),
@@ -984,6 +1753,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                       },
                                     ),
                                   ),
+
+                                  // User attachment thumbnail just below the message bubble
+                                  if (isUser &&
+                                      message.attachmentPath != null &&
+                                      message.attachmentPath!.isNotEmpty)
+                                    _buildUserAttachmentPreview(message),
 
                                   // Permanent "Not delivered" badge on any failed user message
                                   if (isUser && isFailed)
@@ -1344,6 +2119,13 @@ class _ChatScreenState extends State<ChatScreen> {
                                         ),
                                       ),
                                     ),
+
+                                  if (!isUser &&
+                                      message.draftTransactions != null &&
+                                      message.draftTransactions!.isNotEmpty &&
+                                      (message.draftStatus == 'pending' ||
+                                          message.draftStatus == 'not_saved'))
+                                    _buildDraftPreview(message),
 
                                   if (showCardsPrompt)
                                     Padding(

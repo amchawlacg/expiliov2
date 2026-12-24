@@ -127,8 +127,10 @@ class AiCreditService {
   Future<AiCreditCheckResult> checkCanSend({
     bool hasText = true,
     List<String> attachmentPaths = const [],
+    int? overrideAttachmentUnits,
   }) async {
-    final totalUnits = await countAttachmentUnits(attachmentPaths);
+    final totalUnits =
+        overrideAttachmentUnits ?? await countAttachmentUnits(attachmentPaths);
     final requiredCredits = calculateCost(
       hasText: hasText,
       imageOrPageCount: totalUnits,

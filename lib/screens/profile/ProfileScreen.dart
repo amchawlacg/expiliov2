@@ -998,7 +998,7 @@ Future<void> _handleDeleteAccount() async {
                 absorbing: _isDeleting,
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.only(top: 15, bottom: 24),
+                  padding: const EdgeInsets.only(top: 15, bottom: 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

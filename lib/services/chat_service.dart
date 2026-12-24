@@ -16,11 +16,13 @@ import 'export_service.dart';
 
 class ChatActionResult {
   final TransactionModel? draftTransaction;
+  final List<TransactionModel>? draftTransactions;
   final List<TransactionModel>? matchedTransactions;
   final bool isExport;
 
   ChatActionResult({
     this.draftTransaction,
+    this.draftTransactions,
     this.matchedTransactions,
     this.isExport = false,
   });
@@ -39,6 +41,8 @@ class ChatService {
     String text, {
     int? existingFailedMessageId,
     AttachmentModel? attachment,
+    List<Uint8List>? attachmentImagePages,
+    int? attachmentPageCount,
   }) async {
     final now = DateTime.now();
     late final int activeUserMessageId;
@@ -53,6 +57,14 @@ class ChatService {
           'metadata': jsonEncode({
             'transaction_ids': <int>[],
             'status': 'sent',
+            if (attachment?.localPath != null)
+              'attachment_path': attachment!.localPath,
+            if (attachment?.fileName != null)
+              'attachment_name': attachment!.fileName,
+            if (attachment?.fileType != null)
+              'attachment_type': attachment!.fileType,
+            if (attachment?.localThumbnailPath != null)
+              'attachment_thumbnail_path': attachment!.localThumbnailPath,
           }),
         },
         where: 'id = ?',
@@ -65,6 +77,10 @@ class ChatService {
         message: text,
         createdAt: now,
         status: 'sent',
+        attachmentPath: attachment?.localPath,
+        attachmentName: attachment?.fileName,
+        attachmentType: attachment?.fileType,
+        attachmentThumbnailPath: attachment?.localThumbnailPath,
       );
       activeUserMessageId = await _database.insertMessage(userMessage);
     }
@@ -88,9 +104,12 @@ class ChatService {
           .where((m) => m.status != 'failed' && m.id != activeUserMessageId)
           .toList();
 
+      final bool hasPreparedPages =
+          attachmentImagePages != null && attachmentImagePages.isNotEmpty;
+
       // 4. Check for preset local prompt first (0 credits - purely local)
       GeminiChatResult? aiResult;
-      if (attachmentBytes == null) {
+      if (attachmentBytes == null && !hasPreparedPages) {
         aiResult = await _resolvePresetPrompt(text);
       }
 
@@ -104,6 +123,7 @@ class ChatService {
         final creditCheck = await creditService.checkCanSend(
           hasText: text.trim().isNotEmpty,
           attachmentPaths: attachmentPaths,
+          overrideAttachmentUnits: attachmentPageCount,
         );
 
         if (!creditCheck.isAllowed) {
@@ -119,8 +139,9 @@ class ChatService {
         aiResult = await _geminiService.processMessage(
           text,
           history: validHistory,
-          attachmentBytes: attachmentBytes,
-          attachmentMimeType: mimeType,
+          attachmentBytes: hasPreparedPages ? null : attachmentBytes,
+          attachmentMimeType: hasPreparedPages ? null : mimeType,
+          attachmentImagePages: attachmentImagePages,
         );
       }
 
@@ -136,6 +157,7 @@ class ChatService {
 
       String assistantReply = aiResult.message;
       TransactionModel? draftToOpen;
+      List<TransactionModel>? draftsToReview;
       List<TransactionModel>? matchedTransactions;
       ChatChartData? chartPayload;
       bool shouldExport = false;
@@ -143,10 +165,16 @@ class ChatService {
       String? cardsState;
 
       try {
-        // 5. Handle ADD_DRAFT (User logs an expense/income)
+        // 5. Handle ADD_DRAFT (Single transaction)
         if (aiResult.actionType == AiActionType.addDraft &&
             aiResult.draftTransaction != null) {
           draftToOpen = aiResult.draftTransaction;
+        }
+        // 5b. Handle ADD_DRAFT_LIST (Multiple transactions from statement/document)
+        else if (aiResult.actionType == AiActionType.addDraftList &&
+            aiResult.draftTransactions != null &&
+            aiResult.draftTransactions!.isNotEmpty) {
+          draftsToReview = aiResult.draftTransactions;
         }
         // 6. Handle QUERY (User asks questions about spending/income)
         else if (aiResult.actionType == AiActionType.query &&
@@ -304,8 +332,15 @@ class ChatService {
         chartData: chartPayload,
         exportFilePath: exportFilePath,
         cardsState: cardsState,
+        draftTransactions: draftsToReview,
+        draftStatus: draftsToReview != null ? 'pending' : null,
+        attachmentPath: draftsToReview != null ? attachment?.localPath : null,
+        attachmentName: draftsToReview != null ? attachment?.fileName : null,
+        attachmentType: draftsToReview != null ? attachment?.fileType : null,
+        attachmentThumbnailPath:
+            draftsToReview != null ? attachment?.localThumbnailPath : null,
       );
-            // 7. Save assistant message (skip for addDraft; saved after user confirms/discards)
+      // 7. Save assistant message (skip for single addDraft; saved after user confirms/discards)
       if (draftToOpen == null) {
         await _database.insertMessage(assistantMessage);
       }
@@ -313,6 +348,7 @@ class ChatService {
       // 8. Return results
       return ChatActionResult(
         draftTransaction: draftToOpen,
+        draftTransactions: draftsToReview,
         matchedTransactions: matchedTransactions,
         isExport: shouldExport,
       );
@@ -325,6 +361,14 @@ class ChatService {
           'metadata': jsonEncode({
             'transaction_ids': <int>[],
             'status': 'failed',
+            if (attachment?.localPath != null)
+              'attachment_path': attachment!.localPath,
+            if (attachment?.fileName != null)
+              'attachment_name': attachment!.fileName,
+            if (attachment?.fileType != null)
+              'attachment_type': attachment!.fileType,
+            if (attachment?.localThumbnailPath != null)
+              'attachment_thumbnail_path': attachment!.localThumbnailPath,
           }),
         },
         where: 'id = ?',
@@ -336,6 +380,8 @@ class ChatService {
 
   Future<void> recordDraftOutcome({
     TransactionModel? savedTransaction,
+    TransactionModel? originalDraft,
+    AttachmentModel? attachment,
   }) async {
     final bool isSaved =
         savedTransaction != null && savedTransaction.id != null;
@@ -348,9 +394,91 @@ class ChatService {
       createdAt: DateTime.now(),
       transactionIds: isSaved ? [savedTransaction.id.toString()] : const [],
       status: 'sent',
+      draftTransactions:
+          (!isSaved && originalDraft != null) ? [originalDraft] : null,
+      draftStatus: (!isSaved && originalDraft != null) ? 'not_saved' : null,
+      attachmentPath: !isSaved ? attachment?.localPath : null,
+      attachmentName: !isSaved ? attachment?.fileName : null,
+      attachmentType: !isSaved ? attachment?.fileType : null,
+      attachmentThumbnailPath:
+          !isSaved ? attachment?.localThumbnailPath : null,
     );
 
     await _database.insertMessage(assistantMessage);
+  }
+
+  Future<void> recordStatementOutcome({
+    required List<TransactionModel> savedTransactions,
+  }) async {
+    final ids = savedTransactions
+        .map((t) => t.id?.toString())
+        .whereType<String>()
+        .toList();
+
+    final assistantMessage = MessageModel(
+      role: "assistant",
+      message: ids.isEmpty
+          ? "No transactions were saved from your statement."
+          : ids.length == 1
+              ? "Saved 1 transaction from your statement."
+              : "Saved ${ids.length} transactions from your statement.",
+      createdAt: DateTime.now(),
+      transactionIds: ids,
+      status: 'sent',
+      cardsState: ids.isNotEmpty ? 'shown' : null,
+    );
+
+    await _database.insertMessage(assistantMessage);
+  }
+
+  Future<void> markPendingDraftsNotSaved() async {
+    final all = await _database.getMessages();
+    final db = await _database.database;
+    for (final msg in all) {
+      if (msg.id != null && msg.draftStatus == 'pending') {
+        final updated = msg.copyWith(draftStatus: 'not_saved');
+        await db.update(
+          'messages',
+          {'metadata': updated.toMap()['metadata']},
+          where: 'id = ?',
+          whereArgs: [msg.id],
+        );
+      }
+    }
+  }
+
+  Future<void> markDraftMessageSaved(
+    MessageModel message,
+    List<TransactionModel> savedTransactions,
+  ) async {
+    if (message.id == null) return;
+    final ids = savedTransactions
+        .map((t) => t.id?.toString())
+        .whereType<String>()
+        .toList();
+    if (ids.isEmpty) return;
+
+    final String replyText = ids.length == 1
+        ? 'Saved ${savedTransactions.first.currency} ${savedTransactions.first.amount.toStringAsFixed(2)} for ${savedTransactions.first.category ?? "Uncategorized"}.'
+        : 'Saved ${ids.length} transactions from your statement.';
+
+    final updated = message.copyWith(
+      message: replyText,
+      transactionIds: ids,
+      cardsState: 'shown',
+      draftStatus: 'saved',
+    );
+
+    final db = await _database.database;
+    await db.update(
+      'messages',
+      {
+        'message': updated.message,
+        'metadata': updated.toMap()['metadata'],
+      },
+      where: 'id = ?',
+      whereArgs: [message.id],
+    );
   }
 
   Future<void> updateMessageCardsState(

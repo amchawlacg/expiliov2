@@ -5,6 +5,7 @@ class SharedTransactionModel {
   final String? groupId; // Nullable: set if group split
   final String? contactId; // Nullable: set if 1-to-1 split
   final String title;
+  final String? note;
   final double totalAmount;
   final String currency;
   final double exchangeRate;
@@ -24,6 +25,7 @@ class SharedTransactionModel {
     this.groupId,
     this.contactId,
     required this.title,
+    this.note,
     required this.totalAmount,
     this.currency = 'USD',
     this.exchangeRate = 1.0,
@@ -51,6 +53,7 @@ class SharedTransactionModel {
     String? groupId,
     String? contactId,
     String? title,
+    String? note,
     double? totalAmount,
     String? currency,
     double? exchangeRate,
@@ -70,6 +73,7 @@ class SharedTransactionModel {
       groupId: groupId ?? this.groupId,
       contactId: contactId ?? this.contactId,
       title: title ?? this.title,
+      note: note ?? this.note,
       totalAmount: totalAmount ?? this.totalAmount,
       currency: currency ?? this.currency,
       exchangeRate: exchangeRate ?? this.exchangeRate,
@@ -92,6 +96,7 @@ class SharedTransactionModel {
       'group_id': groupId,
       'contact_id': contactId,
       'title': title,
+      'note': note,
       'total_amount': totalAmount,
       'currency': currency,
       'exchange_rate': exchangeRate,
@@ -141,6 +146,7 @@ class SharedTransactionModel {
       groupId: map['group_id'] as String?,
       contactId: map['contact_id'] as String?,
       title: map['title'] as String,
+      note: map['note'] as String?,
       totalAmount: rawAmount,
       currency: map['currency'] as String? ?? 'USD',
       exchangeRate: rate,

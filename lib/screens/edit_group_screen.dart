@@ -1262,7 +1262,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
         body: SafeArea(
           child: SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            padding: const EdgeInsets.only(top: 14, bottom: 20),
+            padding: const EdgeInsets.only(top: 14, bottom: 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1545,7 +1545,7 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
 
                 // 4. Action Button (Inside scroll view at the bottom)
                 Padding(
-                  padding: const EdgeInsets.only(top: 24, bottom: 20),
+                  padding: const EdgeInsets.only(top: 24, bottom: 24),
                   child: Center(
                     child: SizedBox(
                       width: 100,

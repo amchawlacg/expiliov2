@@ -388,7 +388,7 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
 
             if (widget.transactionId != null)
               Padding(
-                padding: const EdgeInsets.only(top: 14, bottom: 14),
+                padding: const EdgeInsets.only(top: 14, bottom: 24),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -409,7 +409,7 @@ class _InvoiceDetailViewerState extends State<InvoiceDetailViewer> {
                           "View Transaction",
                           style: TextStyle(
                             color: Colors.white,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                             fontSize: 13,
                           ),
                         ),

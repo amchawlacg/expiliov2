@@ -4,6 +4,7 @@ import '../models/transaction.dart';
 enum AiActionType {
   query,
   addDraft,
+  addDraftList,
   chart,
   export,
   none,
@@ -175,14 +176,16 @@ class GeminiChatResult {
   final AiActionType actionType;
   final SpendingQueryIntent? queryIntent;
   final TransactionModel? draftTransaction;
-  final ChartIntent? chartIntent; // 👈 Add this
+  final List<TransactionModel>? draftTransactions;
+  final ChartIntent? chartIntent;
 
   GeminiChatResult({
     required this.message,
     required this.actionType,
     this.queryIntent,
     this.draftTransaction,
-    this.chartIntent, // 👈 Add this
+    this.draftTransactions,
+    this.chartIntent,
   });
 }
 

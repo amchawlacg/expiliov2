@@ -868,9 +868,10 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                     physics: isKeyboardOpen
                         ? const ClampingScrollPhysics()
                         : const NeverScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),           child: ConstrainedBox(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        minHeight: outerConstraints.maxHeight - 18,
+                        minHeight: outerConstraints.maxHeight - 4,
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.end,
@@ -1056,7 +1057,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                               ),
                               const SizedBox(height: 10),
                               Padding(
-                                padding: const EdgeInsets.only(bottom: 14),
+                                padding: const EdgeInsets.only(bottom: 24),
                                 child: TactileWrapper(
                                   enableHaptics: !_isFetchingCode,
                                   onTap: _isFetchingCode
@@ -1088,7 +1089,7 @@ class _ConnectUserScreenState extends State<ConnectUserScreen>
                                                       .withValues(alpha: 0.5)
                                                 : colors.hero,
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w600,
+                                            fontWeight: FontWeight.w500,
                                           ),
                                         ),
                                       ),

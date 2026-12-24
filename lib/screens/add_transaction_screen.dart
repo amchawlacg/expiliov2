@@ -45,15 +45,17 @@ import '../widgets/tactile_wrapper.dart';
 class AddTransactionScreen extends StatefulWidget {
   final TransactionModel? transaction;
   final TransactionModel? draftTransaction;
-  final List<AttachmentModel>? initialAttachments; // 👈 Add this
+  final List<AttachmentModel>? initialAttachments;
   final bool returnTransaction;
+  final bool saveToDatabase;
 
   const AddTransactionScreen({
     super.key,
     this.transaction,
     this.draftTransaction,
-    this.initialAttachments, // 👈 Add this
+    this.initialAttachments,
     this.returnTransaction = false,
+    this.saveToDatabase = true,
   });
 
   @override
@@ -442,6 +444,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       createdAt: widget.transaction?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
+
+    if (!widget.saveToDatabase) {
+      if (mounted) {
+        Navigator.pop(context, transaction);
+      }
+      return;
+    }
 
     final List<AttachmentModel> attachmentsToSave = List.from(attachments);
 
@@ -941,11 +950,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     controller: noteController,
                     hintText: "Note",
                     svgAssetPath: 'assets/icons/addtransaction/note.svg',
+                    minLines: 1,
+                    maxLines: 5,
+                    keyboardType: TextInputType.multiline,
                   ),
                 ]),
 
                 Padding(
-                  padding: const EdgeInsets.only(top: 14, bottom: 56),
+                  padding: const EdgeInsets.only(top: 14, bottom: 24),
                   child: Center(
                     child: SizedBox(
                       width: 100,
@@ -960,11 +972,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                             color: isActive ? colors.heroLight : colors.hero,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: const Text(
-                            "Save",
-                            style: TextStyle(
+                          child: Text(
+                            widget.saveToDatabase ? "Save" : "Done",
+                            style: const TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                               fontSize: 13,
                             ),
                           ),

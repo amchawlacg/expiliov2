@@ -75,6 +75,17 @@ class GeminiService {
     ],
   };
 
+  static final Map<String, dynamic> _attachmentDraftsSchema = {
+    'type': 'OBJECT',
+    'properties': {
+      'transactions': {
+        'type': 'ARRAY',
+        'items': _draftSchema,
+      },
+    },
+    'required': ['transactions'],
+  };
+
   // ============================================================
   // STAGE 2B: CHART INTENT SCHEMA
   // ============================================================
@@ -252,7 +263,7 @@ class GeminiService {
           'responseSchema': responseSchema,
         },
       }),
-    );
+    ).timeout(const Duration(seconds: 120));
 
     if (httpResponse.statusCode != 200) {
       debugPrint(
@@ -477,24 +488,116 @@ Rules:
       return null;
     }
 
+    return _mapJsonToTransaction(json, defaultCurrency: defaultCurrency);
+  }
+
+  /// Extracts one or more transactions from an image, unlocked PDF, or
+  /// locally-rendered PDF page images (for password-protected statements).
+  Future<List<TransactionModel>?> _extractDraftTransactionsFromAttachment(
+    String prompt, {
+    required String defaultCurrency,
+    Uint8List? attachmentBytes,
+    String? attachmentMimeType,
+    List<Uint8List>? attachmentImagePages,
+  }) async {
+    final List<Map<String, dynamic>> userParts = [];
+
+    if (attachmentImagePages != null && attachmentImagePages.isNotEmpty) {
+      for (final pageBytes in attachmentImagePages) {
+        userParts.add({
+          'inlineData': {
+            'mimeType': 'image/jpeg',
+            'data': base64Encode(pageBytes),
+          },
+        });
+      }
+    } else if (attachmentBytes != null &&
+        attachmentMimeType != null &&
+        attachmentBytes.isNotEmpty) {
+      userParts.add({
+        'inlineData': {
+          'mimeType': attachmentMimeType,
+          'data': base64Encode(attachmentBytes),
+        },
+      });
+    }
+
+    final effectivePrompt = prompt.trim().isNotEmpty
+        ? prompt.trim()
+        : 'Scan this document and extract all transactions.';
+
+    userParts.add({'text': effectivePrompt});
+
+    final systemPrompt =
+        '''
+Extract transaction(s) from the attached receipt, invoice, or bank/credit card statement.
+
+Today: ${_todayIso()}.
+Default currency: $defaultCurrency.
+
+Rules:
+- If this is a single receipt or invoice, return a 1-item "transactions" array using the final Grand Total / Amount Paid as amount, the Invoice/Receipt Date (not Due Date) as date, and the seller/vendor ("From") as merchant.
+- If this is a credit card or bank statement with multiple line items, return each individual purchase/charge as its own object in "transactions".
+- SKIP non-transaction summary rows: Opening Balance, Closing Balance, Total Amount Due, Minimum Amount Due, Reward Points, Credit Limit, and Credit Card Bill Payments (e.g. "PAYMENT RECEIVED", "AUTOPAY", "BBPS PAYMENT").
+- For credit card statements, set payment_method to "Credit Card" and payment_name to the card/bank name if visible (e.g. "Axis Bank Credit Card").
+- Default transaction_type to "expense" unless clearly income, refund, or credit.
+- Format all dates as YYYY-MM-DD.
+- Return currency as a 3-letter ISO code (e.g. USD, INR, EUR).
+- Default profile_type to "Personal" unless business/work is mentioned or clearly a business invoice.
+- Default payment_method to "Cash" only if not specified and not a card/bank statement.
+- Pick the best matching "category_pair" from the schema enum.
+''';
+
+    final json = await _callGemini(
+      contents: [
+        {'role': 'user', 'parts': userParts},
+      ],
+      systemInstruction: systemPrompt,
+      responseSchema: _attachmentDraftsSchema,
+    );
+
+    if (json == null) return null;
+
+    final rawList = json['transactions'];
+    if (rawList is! List || rawList.isEmpty) return null;
+
     final now = DateTime.now();
+    final List<TransactionModel> results = [];
+
+    for (final item in rawList) {
+      if (item is Map) {
+        final tx = _mapJsonToTransaction(
+          Map<String, dynamic>.from(item),
+          defaultCurrency: defaultCurrency,
+          timestamp: now,
+        );
+        if (tx.amount > 0) {
+          results.add(tx);
+        }
+      }
+    }
+
+    return results.isEmpty ? null : results;
+  }
+
+  TransactionModel _mapJsonToTransaction(
+    Map<String, dynamic> json, {
+    required String defaultCurrency,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
 
     DateTime parsedDate = now;
-
     final dateValue = json['date']?.toString().trim();
-
     if (dateValue != null && dateValue.isNotEmpty) {
       final parsed = _parseFlexibleDate(dateValue);
-
       if (parsed != null) {
         parsedDate = parsed;
       }
     }
 
     final rawAmount = (json['amount'] as num?)?.toDouble() ?? 0.0;
-
     final currencyValue = json['currency']?.toString().trim();
-
     final currency = currencyValue != null && currencyValue.isNotEmpty
         ? currencyValue
         : defaultCurrency;
@@ -678,6 +781,7 @@ $exportRule
     List<MessageModel> history = const [],
     Uint8List? attachmentBytes,
     String? attachmentMimeType,
+    List<Uint8List>? attachmentImagePages,
   }) async {
     try {
       final defaultCurrency = await _resolveDefaultCurrency();
@@ -686,30 +790,45 @@ $exportRule
 
       // --------------------------------------------------------
       // SHORT-CIRCUIT 1:
-      // Attachment present -> directly extract transaction.
+      // Attachment present -> extract 1 or more transactions.
       // --------------------------------------------------------
 
-      if (attachmentBytes != null &&
+      final bool hasImagePages =
+          attachmentImagePages != null && attachmentImagePages.isNotEmpty;
+      final bool hasSingleAttachment =
+          attachmentBytes != null &&
           attachmentMimeType != null &&
-          attachmentBytes.isNotEmpty) {
-        final draft = await _extractDraftTransaction(
+          attachmentBytes.isNotEmpty;
+
+      if (hasImagePages || hasSingleAttachment) {
+        final drafts = await _extractDraftTransactionsFromAttachment(
           trimmedPrompt,
           defaultCurrency: defaultCurrency,
           attachmentBytes: attachmentBytes,
           attachmentMimeType: attachmentMimeType,
+          attachmentImagePages: attachmentImagePages,
         );
 
-        if (draft == null) {
+        if (drafts == null || drafts.isEmpty) {
           return GeminiChatResult(
-            message: 'Sorry, I ran into an error scanning that receipt.',
+            message: 'Sorry, I ran into an error scanning that document.',
             actionType: AiActionType.none,
           );
         }
 
+        if (drafts.length == 1) {
+          return GeminiChatResult(
+            message: 'Here is the draft from your receipt:',
+            actionType: AiActionType.addDraft,
+            draftTransaction: drafts.first,
+          );
+        }
+
         return GeminiChatResult(
-          message: 'Here is the draft from your receipt:',
-          actionType: AiActionType.addDraft,
-          draftTransaction: draft,
+          message:
+              'I found ${drafts.length} transactions in this document. Would you like to add them as a single transaction or multiple transactions?',
+          actionType: AiActionType.addDraftList,
+          draftTransactions: drafts,
         );
       }
 
