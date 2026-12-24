@@ -11,6 +11,7 @@ class TransactionCard extends StatefulWidget {
   final VoidCallback onDelete;
   final String baseCurrency;
   final double currencyRate;
+  final Widget? trailing;
 
   const TransactionCard({
     super.key,
@@ -19,6 +20,7 @@ class TransactionCard extends StatefulWidget {
     required this.onDelete,
     this.baseCurrency = 'USD',
     this.currencyRate = 1.0,
+    this.trailing,
   });
 
   @override
@@ -227,6 +229,10 @@ class _TransactionCardState extends State<TransactionCard> {
                 ],
               ],
             ),
+            if (widget.trailing != null) ...[
+              const SizedBox(width: 12),
+              widget.trailing!,
+            ],
           ],
         ),
       ),

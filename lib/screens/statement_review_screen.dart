@@ -113,12 +113,28 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
     );
   }
 
+  bool get _allSelected =>
+      _transactions.isNotEmpty &&
+      _selectedIndices.length == _transactions.length;
+
   void _toggleSelection(int index) {
     setState(() {
       if (_selectedIndices.contains(index)) {
         _selectedIndices.remove(index);
       } else {
         _selectedIndices.add(index);
+      }
+    });
+  }
+
+  void _toggleSelectAll() {
+    setState(() {
+      if (_allSelected) {
+        _selectedIndices.clear();
+      } else {
+        _selectedIndices = Set<int>.from(
+          List<int>.generate(_transactions.length, (i) => i),
+        );
       }
     });
   }
@@ -265,58 +281,75 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
               child: Column(
                 children: [
                   // Top Bar
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 16, 8),
-                    child: Row(
-                      children: [
-                        TactileWrapper(
-                          onTap: _handleBackNavigation,
-                          builder: (context, isActive) => AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isActive
-                                  ? colors.cardLight
-                                  : colors.cardLight.withValues(alpha: 0),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: SvgPicture.asset(
-                              'assets/icons/components/back.svg',
-                              width: 20,
-                              height: 20,
-                              colorFilter: ColorFilter.mode(
-                                colors.textPrimary,
-                                BlendMode.srcIn,
+                  Container(
+                    color: colors.background,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: SizedBox(
+                      height: 40,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TactileWrapper(
+                              onTap: _handleBackNavigation,
+                              builder: (context, isActive) => AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? colors.cardLight
+                                      : colors.cardLight.withValues(alpha: 0),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: SvgPicture.asset(
+                                  'assets/icons/components/back.svg',
+                                  width: 20,
+                                  height: 20,
+                                  colorFilter: ColorFilter.mode(
+                                    colors.textPrimary,
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
+                          Text(
                             "Review Transactions",
                             style: TextStyle(
                               color: colors.textPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                        ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // Selection Controls
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         TactileWrapper(
                           enableHaptics: true,
                           onTap: _isSaving ? null : _toggleSaveAsSingle,
                           builder: (context, isActive) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 AnimatedContainer(
                                   duration: const Duration(milliseconds: 50),
-                                  width: 22,
-                                  height: 22,
+                                  width: 20,
+                                  height: 20,
                                   decoration: BoxDecoration(
                                     color: _saveAsSingle
                                         ? colors.hero
@@ -333,7 +366,7 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
                                   child: _saveAsSingle
                                       ? const Icon(
                                           Icons.check,
-                                          size: 14,
+                                          size: 13,
                                           color: Colors.white,
                                         )
                                       : null,
@@ -351,7 +384,57 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
                             ),
                           ),
                         ),
+                        if (!_saveAsSingle && _transactions.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          TactileWrapper(
+                            enableHaptics: true,
+                            onTap: _isSaving ? null : _toggleSelectAll,
+                            builder: (context, isActive) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 50),
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      color: _allSelected
+                                          ? colors.hero
+                                          : Colors.transparent,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: _allSelected
+                                            ? colors.hero
+                                            : colors.textSecondary
+                                                .withValues(alpha: 0.4),
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    child: _allSelected
+                                        ? const Icon(
+                                            Icons.check,
+                                            size: 13,
+                                            color: Colors.white,
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "Select all",
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
+                    ),
                     ),
                   ),
 
@@ -363,8 +446,8 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
                       children: [
                         Text(
                           _saveAsSingle
-                              ? "Combined into 1 transaction • Tap to edit"
-                              : "$selectedCount of ${_transactions.length} selected • Tap to edit",
+                              ? "Combined into 1 transaction"
+                              : "$selectedCount of ${_transactions.length} selected",
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12,
@@ -429,62 +512,47 @@ class _StatementReviewScreenState extends State<StatementReviewScreen> {
                                   index,
                                 );
 
-                                return Row(
-                                  children: [
-                                    TactileWrapper(
+                                return AnimatedOpacity(
+                                  duration: const Duration(milliseconds: 150),
+                                  opacity: isSelected ? 1.0 : 0.45,
+                                  child: TransactionCard(
+                                    transaction: tx,
+                                    baseCurrency: _baseCurrency,
+                                    onTap: () => _editTransaction(index),
+                                    onDelete: () {},
+                                    trailing: TactileWrapper(
                                       enableHaptics: true,
                                       onTap: () => _toggleSelection(index),
-                                      builder: (context, isActive) => Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: 12,
-                                          right: 2,
-                                          top: 12,
-                                          bottom: 12,
+                                      builder: (context, isActive) =>
+                                          AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 50,
                                         ),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 50,
-                                          ),
-                                          width: 22,
-                                          height: 22,
-                                          decoration: BoxDecoration(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? colors.hero
+                                              : Colors.transparent,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
                                             color: isSelected
                                                 ? colors.hero
-                                                : Colors.transparent,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: isSelected
-                                                  ? colors.hero
-                                                  : colors.textSecondary
-                                                      .withValues(alpha: 0.4),
-                                              width: 1.5,
-                                            ),
+                                                : colors.textSecondary
+                                                    .withValues(alpha: 0.4),
+                                            width: 1.5,
                                           ),
-                                          child: isSelected
-                                              ? const Icon(
-                                                  Icons.check,
-                                                  size: 14,
-                                                  color: Colors.white,
-                                                )
-                                              : null,
                                         ),
+                                        child: isSelected
+                                            ? const Icon(
+                                                Icons.check,
+                                                size: 14,
+                                                color: Colors.white,
+                                              )
+                                            : null,
                                       ),
                                     ),
-                                    Expanded(
-                                      child: AnimatedOpacity(
-                                        duration: const Duration(
-                                          milliseconds: 150,
-                                        ),
-                                        opacity: isSelected ? 1.0 : 0.45,
-                                        child: TransactionCard(
-                                          transaction: tx,
-                                          baseCurrency: _baseCurrency,
-                                          onTap: () => _editTransaction(index),
-                                          onDelete: () {},
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 );
                               },
                             ),
