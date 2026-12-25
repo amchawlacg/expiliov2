@@ -396,9 +396,17 @@ class GeminiService {
       ],
     });
 
-    const systemPrompt = '''
+    const weekdays = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+      'Friday', 'Saturday', 'Sunday',
+    ];
+    final todayWeekday = weekdays[DateTime.now().weekday - 1];
+
+    final systemPrompt = '''
 Classify the user's message for Expilio (a personal finance app)
 and provide a brief conversational reply in "message".
+
+Today: $todayWeekday, ${_todayIso()}.
 
 Pick one action_type:
 
@@ -419,6 +427,7 @@ Pick one action_type:
 
 - NONE: General chat, greetings, or finance advice
   unrelated to user records.
+  For factual or direct questions (like the date), answer directly and stop—do not append filler follow-ups like "How can I help you...?" unless the user just sent a greeting.
 ''';
 
     return _callGemini(

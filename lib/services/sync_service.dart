@@ -372,7 +372,7 @@ class SyncService {
           body: bodyData,
         );
         appLog('🔵 [SYNC] Group member response code: ${response.statusCode}');
-        appLog('🔴 [SYNC] Group member response body: ${response.body}');
+        //appLog('🔴 [SYNC] Group member response body: ${response.body}');
         return response.statusCode == 200 || response.statusCode == 201;
 
       case 'DELETE':
@@ -446,14 +446,14 @@ class SyncService {
       'last_seen_at': payloadMap['last_seen_at'],
     });
 
-    appLog('🟡 [SYNC] Pushing contact update: $bodyData');
+    //appLog('🟡 [SYNC] Pushing contact update: $bodyData');
     final response = await http.post(
       Uri.parse('$_baseUrl/contacts'),
       headers: {'Content-Type': 'application/json', 'X-User-Id': currentUserId},
       body: bodyData,
     );
     appLog('🔵 [SYNC] Contact response code: ${response.statusCode}');
-    appLog('🔴 [SYNC] Contact response body: ${response.body}');
+    //appLog('🔴 [SYNC] Contact response body: ${response.body}');
 
     return response.statusCode == 200 || response.statusCode == 201;
   }
@@ -491,7 +491,7 @@ class SyncService {
 
     final String bodyData = jsonEncode(payloadMap);
 
-    appLog('🟡 [SYNC] Pushing AI credits update: $bodyData');
+    //appLog('🟡 [SYNC] Pushing AI credits update: $bodyData');
 
     final response = await http.post(
       Uri.parse('$_baseUrl/users/ai-credits'),
@@ -873,9 +873,7 @@ class SyncService {
         final isHydrated =
             await PreferencesService.isInitialHydrationComplete();
         if (isHydrated) {
-          debugPrint(
-            '⏭️ [SYNC] Skipping full remote pull (initial hydration already complete).',
-          );
+          debugPrint('⏭️ [SYNC] Skipping full remote pull (initial hydration already complete).',);
           return true;
         }
       }

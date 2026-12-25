@@ -27,7 +27,12 @@ import '../services/ledger_chat_service.dart';
 import '../widgets/chat_input_bar.dart';
 import '../widgets/tactile_wrapper.dart';
 
+import '../models/attachment.dart';
+import '../models/message.dart';
 import '../services/ai_credit_service.dart';
+import '../services/pdf_unlock_service.dart';
+import '../widgets/ledger_chat_bubble.dart';
+import '../widgets/typing_indicator.dart';
 
 class GroupMemberBalance {
   final String userId;
@@ -62,6 +67,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   final TextEditingController _inputController = TextEditingController();
   final FocusNode _inputFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
   final LedgerService _ledgerService = LedgerService();
 
   int? _currentUserAvatarId;
@@ -109,9 +115,109 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   List<String> _filterTabs = ["All", "Balances"];
   List<GroupMemberModel> _members = [];
   List<SharedTransactionModel> _expenses = [];
+  List<LedgerChatMessage> _messages = [];
   List<GroupMemberBalance> _memberBalances = [];
   double _netPositionBase = 0.0; // In USD anchor
   bool _hasMarkedInitialSeen = false;
+  bool _hasDoneInitialScroll = false;
+  bool _isDismissingPills = false;
+
+  final List<String> _suggestedPrompts = [
+    'Who owes whom?',
+    'Check balances',
+    'Show recent transactions',
+    'Split 60 for dinner equally',
+    'Clear chat',
+  ];
+
+  List<String> get _currentPrompts {
+    if (_messages.isEmpty) {
+      return _suggestedPrompts.where((p) => p != 'Clear chat').toList();
+    }
+    return _suggestedPrompts;
+  }
+
+  bool _shouldShowPillsFor(
+    List<_GroupFeedEntry> feedItems, {
+    required bool isAllTab,
+  }) {
+    if (!isAllTab || _isSending || feedItems.isEmpty) return false;
+    final last = feedItems.last;
+    if (last.chatMessage == null) return false;
+    final msg = last.chatMessage!.message;
+    if (msg.role == 'user') return false;
+    final text = msg.message.toLowerCase();
+    return text.contains('how can i help you') ||
+        text.contains('help with this ledger');
+  }
+
+  Future<void> _onPromptTap(String prompt) async {
+    if (_isSending || _isDismissingPills) return;
+
+    if (prompt == 'Clear chat') {
+      await _confirmClearChat();
+      return;
+    }
+
+    setState(() => _isDismissingPills = true);
+    await Future.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+
+    setState(() => _isDismissingPills = false);
+    await _sendMessage(overrideText: prompt);
+  }
+
+  Widget _buildPromptPill(String prompt) {
+    final isClear = prompt == 'Clear chat';
+    final borderColor = isClear
+        ? context.colors.redLight
+        : context.colors.cardLight;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TactileWrapper(
+        enableHaptics: true,
+        onTap: () => _onPromptTap(prompt),
+        builder: (context, isActive) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isActive ? borderColor : context.colors.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Row(
+            children: [
+              SvgPicture.asset(
+                isClear
+                    ? 'assets/icons/components/trash.svg'
+                    : 'assets/icons/components/direct-right.svg',
+                width: 15,
+                height: 15,
+                colorFilter: ColorFilter.mode(
+                  isClear ? context.colors.red : context.colors.textSecondary,
+                  BlendMode.srcIn,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  prompt,
+                  style: TextStyle(
+                    color: isClear
+                        ? context.colors.red
+                        : context.colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: isClear ? FontWeight.w500 : FontWeight.normal,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _handleDataChanged() {
     if (!mounted) return;
@@ -126,16 +232,44 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _currentGroupTitle = widget.groupTitle;
     _currentBadgeIndex = widget.badgeEmojiIndex;
     SyncService.onDataChanged.addListener(_handleDataChanged);
+    _inputFocusNode.addListener(() {
+      if (_inputFocusNode.hasFocus) {
+        Future.delayed(const Duration(milliseconds: 300), () {
+          _scrollToBottom();
+        });
+      }
+    });
     _initData();
   }
 
-  Future<void> _initData() async {
+  void _scrollToBottom({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      if (animated) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _initData({bool scrollToEnd = false}) async {
     await _loadCurrency();
     await _loadGroupData();
     if (mounted) {
       setState(() {
         _isLoading = false;
       });
+      if (!_hasDoneInitialScroll) {
+        _hasDoneInitialScroll = true;
+        _scrollToBottom(animated: false);
+      } else if (scrollToEnd) {
+        _scrollToBottom();
+      }
     }
   }
 
@@ -335,9 +469,24 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _netPositionBase =
         balancesMap[selfMember.userId] ?? balancesMap[_currentUserId] ?? 0.0;
 
+    _messages = await _ledgerChatService.getLedgerChatMessages(
+      contextType: 'group',
+      contextId: widget.groupId,
+    );
+
     if (!_hasMarkedInitialSeen) {
       _hasMarkedInitialSeen = true;
       unawaited(_markGroupSeen(txs));
+    }
+  }
+
+  Future<void> _reloadMessages() async {
+    final chatMessages = await _ledgerChatService.getLedgerChatMessages(
+      contextType: 'group',
+      contextId: widget.groupId,
+    );
+    if (mounted) {
+      setState(() => _messages = chatMessages);
     }
   }
 
@@ -375,6 +524,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     SyncService.onDataChanged.removeListener(_handleDataChanged);
     _inputController.dispose();
     _inputFocusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -735,65 +885,422 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     );
   }
 
-Widget _buildFloatingInputDock() {
+  Future<String?> _showPdfPasswordDialog() async {
+    final colors = context.colors;
+    final controller = TextEditingController();
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.card,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        title: Text(
+          "PDF Password Required",
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        content: SizedBox(
+          width: 320,
+          child: TextField(
+            controller: controller,
+            obscureText: true,
+            autofocus: true,
+            onSubmitted: (val) {
+              final pwd = val.trim();
+              if (pwd.isNotEmpty) {
+                Navigator.pop(ctx, pwd);
+              }
+            },
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: "Enter PDF password",
+              hintStyle: TextStyle(
+                color: colors.textSecondary.withValues(alpha: 0.5),
+                fontSize: 14,
+              ),
+              filled: true,
+              fillColor: colors.cardLight,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: colors.hero, width: 1.5),
+              ),
+            ),
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 16, 16),
+        actions: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TactileWrapper(
+                onTap: () => Navigator.pop(ctx, null),
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.cardLight
+                        : colors.cardLight.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Cancel",
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TactileWrapper(
+                enableHaptics: true,
+                onTap: () {
+                  final pwd = controller.text.trim();
+                  if (pwd.isNotEmpty) {
+                    Navigator.pop(ctx, pwd);
+                  }
+                },
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.heroBackground
+                        : colors.heroBackground.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Unlock",
+                    style: TextStyle(
+                      color: colors.hero,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    controller.dispose();
+    return result;
+  }
+
+  Future<PdfPrepareResult?> _preparePdfAttachment(String filePath) async {
+    PdfPrepareResult result = await PdfUnlockService.preparePdf(filePath);
+
+    while (result.needsPassword) {
+      if (!mounted) return null;
+
+      if (result.wrongPassword) {
+        context.showSnackBar(
+          'Incorrect password. Please try again.',
+          type: SnackBarType.error,
+        );
+      }
+
+      final password = await _showPdfPasswordDialog();
+      if (password == null || password.isEmpty) {
+        return null;
+      }
+
+      result = await PdfUnlockService.preparePdf(filePath, password: password);
+    }
+
+    if (result.errorMessage != null) {
+      if (mounted) {
+        context.showSnackBar(result.errorMessage!, type: SnackBarType.error);
+      }
+      return null;
+    }
+
+    return result;
+  }
+
+  Future<void> _openDraft(
+    SharedTransactionModel draft, {
+    AttachmentModel? attachment,
+    int? existingUnsavedMessageId,
+  }) async {
+    if (!mounted) return;
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddEditSplitExpenseScreen(
+          groupId: widget.groupId,
+          initialPayerName: draft.paidByName.isNotEmpty
+              ? draft.paidByName
+              : _currentUserName,
+          groupMemberNames: _members.map((m) => m.displayName).toList(),
+          groupMembers: _members,
+          draftTransaction: draft,
+        ),
+      ),
+    );
+
+    await _ledgerChatService.recordDraftOutcome(
+      contextType: 'group',
+      contextId: widget.groupId,
+      saved: updated == true,
+      draft: draft,
+      attachment: attachment,
+      existingUnsavedMessageId: existingUnsavedMessageId,
+    );
+
+    if (!mounted) return;
+    if (updated == true) {
+      await _initData(scrollToEnd: true);
+    } else {
+      await _reloadMessages();
+      _scrollToBottom();
+    }
+  }
+
+  Future<void> _confirmClearChat() async {
+    final confirmed = await AppAlertDialog.show(
+      context,
+      title: 'Clear Chat?',
+      message:
+          'This only removes your local chat messages in this group. Your shared transaction cards will stay—you can clear the ledger separately once settled.',
+      confirmText: 'Clear',
+      cancelText: 'Cancel',
+      isDestructive: true,
+    );
+
+    if (confirmed == true) {
+      await _ledgerChatService.clearChat(
+        contextType: 'group',
+        contextId: widget.groupId,
+      );
+      if (mounted) {
+        setState(() {
+          _messages.clear();
+        });
+      }
+    }
+  }
+
+  Future<void> _sendMessage({
+    String? overrideText,
+    AttachmentModel? attachment,
+    MessageModel? retryMessage,
+  }) async {
+    if (_isSending) return;
+
+    final rawText = retryMessage != null
+        ? retryMessage.message
+        : (overrideText ?? _inputController.text);
+    final effectiveText = (rawText.trim().isEmpty && attachment != null)
+        ? 'Scan bill'
+        : rawText.trim();
+    if (effectiveText.isEmpty && attachment == null) return;
+
+    final effectiveAttachment =
+        attachment ??
+        (retryMessage?.attachmentPath != null &&
+                retryMessage!.attachmentPath!.isNotEmpty
+            ? AttachmentModel(
+                fileName:
+                    retryMessage.attachmentName ??
+                    retryMessage.attachmentPath!.split('/').last,
+                localPath: retryMessage.attachmentPath,
+                localThumbnailPath: retryMessage.attachmentThumbnailPath,
+                fileType: retryMessage.attachmentType ?? 'image/jpeg',
+                createdAt: retryMessage.createdAt,
+                updatedAt: retryMessage.createdAt,
+              )
+            : null);
+
+    final cleanCommand =
+        effectiveText.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (effectiveAttachment == null &&
+        retryMessage == null &&
+        cleanCommand == 'clearchat') {
+      _inputController.clear();
+      if (_messages.isNotEmpty) {
+        await _confirmClearChat();
+      }
+      return;
+    }
+
+    final isGreeting =
+        cleanCommand == 'hi' ||
+        cleanCommand == 'hello' ||
+        cleanCommand == 'hey';
+    if (effectiveAttachment == null && retryMessage == null && isGreeting) {
+      _inputController.clear();
+      setState(() {
+        if (_selectedFilterIndex != 0) _selectedFilterIndex = 0;
+        _isSending = true;
+      });
+      _scrollToBottom();
+
+      try {
+        await DatabaseHelper.instance.insertLedgerMessage(
+          contextType: 'group',
+          contextId: widget.groupId,
+          role: 'user',
+          message: effectiveText,
+          metadata: const {'status': 'sent'},
+        );
+        await _reloadMessages();
+        _scrollToBottom();
+
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+
+        await DatabaseHelper.instance.insertLedgerMessage(
+          contextType: 'group',
+          contextId: widget.groupId,
+          role: 'assistant',
+          message: 'Hi! How can I help you with this ledger today?',
+          metadata: const {'status': 'sent'},
+        );
+        await _reloadMessages();
+      } finally {
+        if (mounted) {
+          setState(() => _isSending = false);
+          _scrollToBottom();
+        }
+      }
+      return;
+    }
+
+    List<Uint8List>? preparedPdfPages;
+    int? preparedPdfPageCount;
+    final attachPath = effectiveAttachment?.localPath;
+    final isPdfAttach =
+        attachPath != null &&
+        attachPath.isNotEmpty &&
+        (attachPath.toLowerCase().endsWith('.pdf') ||
+            (effectiveAttachment?.fileType?.toLowerCase().contains('pdf') ??
+                false));
+
+    if (isPdfAttach) {
+      final prep = await _preparePdfAttachment(attachPath);
+      if (prep == null) return;
+      preparedPdfPages = prep.renderedPageImages;
+      preparedPdfPageCount = prep.pageCount;
+    }
+
+    if (retryMessage == null) {
+      final optimistic = LedgerChatMessage(
+        message: MessageModel(
+          role: 'user',
+          message: effectiveText,
+          createdAt: DateTime.now(),
+          status: 'sent',
+          attachmentPath: effectiveAttachment?.localPath,
+          attachmentName: effectiveAttachment?.fileName,
+          attachmentType: effectiveAttachment?.fileType,
+          attachmentThumbnailPath: effectiveAttachment?.localThumbnailPath,
+        ),
+      );
+      _inputController.clear();
+      setState(() {
+        if (_selectedFilterIndex != 0) _selectedFilterIndex = 0;
+        _messages.add(optimistic);
+        _isSending = true;
+      });
+    } else {
+      setState(() {
+        if (_selectedFilterIndex != 0) _selectedFilterIndex = 0;
+        final idx = _messages.indexWhere(
+          (m) => m.message.id == retryMessage.id,
+        );
+        if (idx != -1) {
+          _messages[idx] = LedgerChatMessage(
+            message: retryMessage.copyWith(status: 'sent'),
+          );
+        }
+        _isSending = true;
+      });
+    }
+    _scrollToBottom();
+
+    try {
+      final result = await _ledgerChatService.sendMessage(
+        effectiveText,
+        contextType: 'group',
+        contextId: widget.groupId,
+        existingFailedMessageId: retryMessage?.id,
+        attachment: effectiveAttachment,
+        attachmentImagePages: preparedPdfPages,
+        attachmentPageCount: preparedPdfPageCount,
+      );
+
+      await _reloadMessages();
+      _scrollToBottom();
+
+      if (result?.draftSharedTransaction != null && mounted) {
+        await _openDraft(
+          result!.draftSharedTransaction!,
+          attachment: effectiveAttachment,
+        );
+      }
+    } on InsufficientAiCreditsException catch (e) {
+      await _reloadMessages();
+      if (mounted) {
+        if (retryMessage == null) {
+          _inputController.text = effectiveText;
+        }
+        context.showSnackBar(
+          e.message,
+          type: SnackBarType.error,
+        );
+      }
+    } catch (e) {
+      debugPrint('Error sending group ledger chat message: $e');
+      await _reloadMessages();
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
+    }
+  }
+
+  Widget _buildFloatingInputDock() {
     return ChatInputBar(
       controller: _inputController,
       focusNode: _inputFocusNode,
       isSending: _isSending,
       hintText: 'Ask Expillio',
       onSend: (text, attachment) async {
-        setState(() => _isSending = true);
-
-        try {
-          // 1. Dispatch to LedgerChatService with 'group' context
-          final result = await _ledgerChatService.sendMessage(
-            text,
-            contextType: 'group',
-            contextId: widget.groupId,
-            attachment: attachment,
-          );
-
-          if (!mounted) return;
-
-          // 2. If Gemini returned a draft split, open AddEditSplitExpenseScreen prefilled
-          if (result?.draftSharedTransaction != null) {
-            final updated = await Navigator.push<bool>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => AddEditSplitExpenseScreen(
-                  groupId: widget.groupId,
-                  initialPayerName:
-                      result!.draftSharedTransaction!.paidByName.isNotEmpty
-                      ? result.draftSharedTransaction!.paidByName
-                      : _currentUserName,
-                  groupMemberNames: _members.map((m) => m.displayName).toList(),
-                  groupMembers: _members,
-                  draftTransaction: result
-                      .draftSharedTransaction, // 👈 Pre-populates the screen
-                ),
-              ),
-            );
-
-            // 3. If user clicked "Save Split", reload the screen's balances & expenses
-            if (updated == true && mounted) {
-              await _initData();
-            }
-          }
-        } on InsufficientAiCreditsException catch (e) {
-          if (mounted) {
-            _inputController.text = text;
-            context.showSnackBar(
-              e.message,
-              type: SnackBarType.error,
-            );
-          }
-        } catch (e) {
-          debugPrint("Error sending group ledger chat message: $e");
-        } finally {
-          if (mounted) {
-            setState(() => _isSending = false);
-          }
-        }
+        await _sendMessage(overrideText: text, attachment: attachment);
       },
     );
   }
@@ -1061,8 +1568,18 @@ Widget _buildFloatingInputDock() {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final isAllTab = _selectedFilterIndex == 0;
     final isBalancesTab = _selectedFilterIndex == 1;
     final items = _filteredTransactions;
+
+    final feedItems = <_GroupFeedEntry>[
+      ...items.map(_GroupFeedEntry.transaction),
+      if (isAllTab) ..._messages.map(_GroupFeedEntry.message),
+    ]..sort((a, b) => a.timestamp.toUtc().compareTo(b.timestamp.toUtc()));
+
+    final int? lastMessageId =
+        _messages.isNotEmpty ? _messages.last.message.id : null;
+    final bool showPills = _shouldShowPillsFor(feedItems, isAllTab: isAllTab);
 
     // Dynamic clearances derived directly from the measured dock height
     final double bottomScrollClearance = _dockHeight + 84.0;
@@ -1221,7 +1738,7 @@ Widget _buildFloatingInputDock() {
                                   ),
                                   child: _buildBalanceBreakdown(),
                                 )
-                              : (items.isEmpty
+                              : (feedItems.isEmpty && !(isAllTab && _isSending)
                                     ? Center(
                                         child: Text(
                                           "No group expenses found",
@@ -1231,62 +1748,174 @@ Widget _buildFloatingInputDock() {
                                         ),
                                       )
                                     : ListView.builder(
+                                        controller: _scrollController,
                                         physics: const ClampingScrollPhysics(),
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
                                         padding: EdgeInsets.only(
                                           top: 8,
                                           bottom: bottomScrollClearance,
                                         ),
-                                        itemCount: items.length,
+                                        itemCount:
+                                            feedItems.length +
+                                            (isAllTab && _isSending ? 1 : 0) +
+                                            (showPills ? 1 : 0),
                                         itemBuilder: (context, index) {
-                                          final item = items[index];
-                                          final resolvedPayerName = _members
-                                              .firstWhere(
-                                                (m) =>
-                                                    m.userId ==
-                                                    item.paidByUserId,
-                                                orElse: () => GroupMemberModel(
-                                                  groupId: widget.groupId,
-                                                  userId: item.paidByUserId,
-                                                  displayName: item.paidByName,
-                                                  joinedAt: DateTime.now(),
+                                          if (isAllTab &&
+                                              _isSending &&
+                                              index == feedItems.length) {
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                left: 16,
+                                                top: 8,
+                                                bottom: 8,
+                                              ),
+                                              child: Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: TypingIndicator(
+                                                  color: colors.textSecondary,
+                                                  dotSize: 8.0,
                                                 ),
-                                              )
-                                              .displayName;
+                                              ),
+                                            );
+                                          }
 
-                                          return SharedTransactionTile(
-                                            item: item,
-                                            currentUserId: _currentUserId,
-                                            currentUserName: _currentUserName,
-                                            contactName: resolvedPayerName,
-                                            baseCurrency: _activeCurrencyCode,
-                                            currencyRate: _activeCurrencyRate,
-                                            onTap: () async {
-                                              HapticFeedback.lightImpact();
-                                              final updated =
-                                                  await Navigator.push<bool>(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (_) =>
-                                                      AddEditSplitExpenseScreen(
-                                                        expenseId: item.id,
+                                          if (showPills &&
+                                              index == feedItems.length) {
+                                            return IgnorePointer(
+                                              ignoring: _isDismissingPills,
+                                              child: AnimatedOpacity(
+                                                duration: const Duration(
+                                                  milliseconds: 200,
+                                                ),
+                                                curve: Curves.easeOut,
+                                                opacity: _isDismissingPills
+                                                    ? 0.0
+                                                    : 1.0,
+                                                child: AnimatedSize(
+                                                  duration: const Duration(
+                                                    milliseconds: 200,
+                                                  ),
+                                                  curve: Curves.easeInOut,
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          left: 12,
+                                                          top: 8,
+                                                          bottom: 12,
+                                                          right: 64,
+                                                        ),
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: _currentPrompts
+                                                          .map(_buildPromptPill)
+                                                          .toList(),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }
+
+                                          final entry = feedItems[index];
+                                          if (entry.transaction != null) {
+                                            final item = entry.transaction!;
+                                            final resolvedPayerName = _members
+                                                .firstWhere(
+                                                  (m) =>
+                                                      m.userId ==
+                                                      item.paidByUserId,
+                                                  orElse: () =>
+                                                      GroupMemberModel(
                                                         groupId: widget.groupId,
-                                                        initialPayerName:
+                                                        userId:
+                                                            item.paidByUserId,
+                                                        displayName:
                                                             item.paidByName,
-                                                        groupMemberNames: _members
-                                                            .map(
-                                                              (m) =>
-                                                                  m.displayName,
-                                                            )
-                                                            .toList(),
-                                                        groupMembers: _members,
+                                                        joinedAt: DateTime.now(),
                                                       ),
-                                                ),
-                                              );
+                                                )
+                                                .displayName;
 
-                                              if (updated == true && mounted) {
-                                                _initData();
-                                              }
-                                            },
+                                            return KeyedSubtree(
+                                              key: ValueKey('tx_${item.id}'),
+                                              child: SharedTransactionTile(
+                                                item: item,
+                                                currentUserId: _currentUserId,
+                                                currentUserName:
+                                                    _currentUserName,
+                                                contactName: resolvedPayerName,
+                                                baseCurrency:
+                                                    _activeCurrencyCode,
+                                                currencyRate:
+                                                    _activeCurrencyRate,
+                                                onTap: () async {
+                                                  HapticFeedback.lightImpact();
+                                                  final updated =
+                                                      await Navigator.push<
+                                                        bool
+                                                      >(
+                                                        context,
+                                                        MaterialPageRoute(
+                                                          builder: (_) =>
+                                                              AddEditSplitExpenseScreen(
+                                                                expenseId:
+                                                                    item.id,
+                                                                groupId: widget
+                                                                    .groupId,
+                                                                initialPayerName:
+                                                                    item.paidByName,
+                                                                groupMemberNames:
+                                                                    _members
+                                                                        .map(
+                                                                          (m) =>
+                                                                              m.displayName,
+                                                                        )
+                                                                        .toList(),
+                                                                groupMembers:
+                                                                    _members,
+                                                              ),
+                                                        ),
+                                                      );
+
+                                                  if (updated == true &&
+                                                      mounted) {
+                                                    _initData();
+                                                  }
+                                                },
+                                              ),
+                                            );
+                                          }
+
+                                          final chatEntry = entry.chatMessage!;
+                                          final msg = chatEntry.message;
+                                          final isLastMsg =
+                                              lastMessageId != null &&
+                                              msg.id == lastMessageId;
+
+                                          return LedgerChatBubble(
+                                            key: ValueKey(
+                                              'msg_${msg.id ?? index}',
+                                            ),
+                                            message: msg,
+                                            isLastMessage: isLastMsg,
+                                            isSending: _isSending,
+                                            draftStatus: chatEntry.draftStatus,
+                                            onRetry: () =>
+                                                _sendMessage(retryMessage: msg),
+                                            onOpenUnsavedDraft:
+                                                chatEntry.draftSharedTransaction !=
+                                                    null
+                                                ? () => _openDraft(
+                                                    chatEntry
+                                                        .draftSharedTransaction!,
+                                                    existingUnsavedMessageId:
+                                                        msg.id,
+                                                  )
+                                                : null,
                                           );
                                         },
                                       )),
@@ -1366,6 +1995,24 @@ Widget _buildFloatingInputDock() {
     );
   }
 
+}
+
+class _GroupFeedEntry {
+  final SharedTransactionModel? transaction;
+  final LedgerChatMessage? chatMessage;
+  final DateTime timestamp;
+
+  const _GroupFeedEntry._({
+    this.transaction,
+    this.chatMessage,
+    required this.timestamp,
+  });
+
+  factory _GroupFeedEntry.transaction(SharedTransactionModel tx) =>
+      _GroupFeedEntry._(transaction: tx, timestamp: tx.createdAt);
+
+  factory _GroupFeedEntry.message(LedgerChatMessage msg) =>
+      _GroupFeedEntry._(chatMessage: msg, timestamp: msg.message.createdAt);
 }
 
 class SettlementTransferItem {

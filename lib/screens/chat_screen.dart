@@ -60,13 +60,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final List<String> _suggestedPrompts = [
     "What did I spend this month?",
-    "How much did I spend on food?",
     "Log 15 on lunch today",
     "Show recent transactions",
-    "Export this month's transactions", // 👈 Add this
-    "Export all business expenses", // 👈 Add this
     "Compare personal vs business spending this month",
-    "Clear chat", // Added clear action
+    "Export this month's transactions",
+    "Clear chat",
   ];
 
   List<String> get _currentPrompts {
@@ -1006,6 +1004,17 @@ class _ChatScreenState extends State<ChatScreen> {
                 updatedAt: retryMessage.createdAt,
               )
             : null);
+
+    final cleanCommand = text.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (effectiveAttachment == null &&
+        retryMessage == null &&
+        cleanCommand == 'clearchat') {
+      messageController.clear();
+      if (messages.isNotEmpty) {
+        await _confirmClearChat();
+      }
+      return;
+    }
 
     // Prepare PDF locally (exact page count + password unlock if encrypted)
     List<Uint8List>? preparedPdfPages;

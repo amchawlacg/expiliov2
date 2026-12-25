@@ -68,7 +68,7 @@ class WebSocketService {
 
       _socket = socket;
       _reconnectAttempt = 0;
-      appLog('🔌 [WS] Connected to $_wsUrl');
+      //appLog('🔌 [WS] Connected to $_wsUrl');
 
       // Send Firebase authentication token
       socket.add(jsonEncode({
@@ -196,7 +196,7 @@ class WebSocketService {
     final isHealthy =
         currentSocket != null && currentSocket.readyState == WebSocket.open;
 
-    appLog('🩺 [WS] ensureConnected check -> isHealthy: $isHealthy, state: ${currentSocket?.readyState}');
+    //appLog('🩺 [WS] ensureConnected check -> isHealthy: $isHealthy, state: ${currentSocket?.readyState}');
 
     if (!isHealthy && !_isConnecting) {
       _cleanupSocket();

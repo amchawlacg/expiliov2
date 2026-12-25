@@ -23,8 +23,31 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../screens/edit_contact_screen.dart';
 import '../services/sync_service.dart';
 
+import '../models/attachment.dart';
+import '../models/message.dart';
 import '../services/ai_credit_service.dart';
+import '../services/pdf_unlock_service.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/ledger_chat_bubble.dart';
+import '../widgets/typing_indicator.dart';
+
+class _IndividualFeedEntry {
+  final SharedTransactionModel? transaction;
+  final LedgerChatMessage? chatMessage;
+  final DateTime timestamp;
+
+  const _IndividualFeedEntry._({
+    this.transaction,
+    this.chatMessage,
+    required this.timestamp,
+  });
+
+  factory _IndividualFeedEntry.transaction(SharedTransactionModel tx) =>
+      _IndividualFeedEntry._(transaction: tx, timestamp: tx.createdAt);
+
+  factory _IndividualFeedEntry.message(LedgerChatMessage msg) =>
+      _IndividualFeedEntry._(chatMessage: msg, timestamp: msg.message.createdAt);
+}
 
 class SharedLedgerTransaction {
   final String id;
@@ -77,6 +100,7 @@ class _IndividualLedgerDetailScreenState
 
   final TextEditingController _inputController = TextEditingController();
   final FocusNode _inputFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
 
   final LedgerService _ledgerService = LedgerService();
 
@@ -102,8 +126,106 @@ class _IndividualLedgerDetailScreenState
   bool _isLoading = true;
   String _currentUserId = '';
   List<SharedTransactionModel> _allTransactions = [];
+  List<LedgerChatMessage> _messages = [];
   double _netBalance = 0.0;
   bool _hasMarkedInitialSeen = false;
+  bool _hasDoneInitialScroll = false;
+  bool _isDismissingPills = false;
+
+  final List<String> _suggestedPrompts = [
+    'How much do I owe?',
+    'Show recent transactions',
+    'Split 40 for dinner today',
+    'Clear chat',
+  ];
+
+  List<String> get _currentPrompts {
+    if (_messages.isEmpty) {
+      return _suggestedPrompts.where((p) => p != 'Clear chat').toList();
+    }
+    return _suggestedPrompts;
+  }
+
+  bool _shouldShowPillsFor(List<_IndividualFeedEntry> feedItems) {
+    if (_isContactDisconnected || _isSending || feedItems.isEmpty) {
+      return false;
+    }
+    final last = feedItems.last;
+    if (last.chatMessage == null) return false;
+    final msg = last.chatMessage!.message;
+    if (msg.role == 'user') return false;
+    final text = msg.message.toLowerCase();
+    return text.contains('how can i help you') ||
+        text.contains('help with this ledger');
+  }
+
+  Future<void> _onPromptTap(String prompt) async {
+    if (_isSending || _isDismissingPills) return;
+
+    if (prompt == 'Clear chat') {
+      await _confirmClearChat();
+      return;
+    }
+
+    setState(() => _isDismissingPills = true);
+    await Future.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+
+    setState(() => _isDismissingPills = false);
+    await _sendMessage(overrideText: prompt);
+  }
+
+  Widget _buildPromptPill(String prompt) {
+    final isClear = prompt == 'Clear chat';
+    final borderColor = isClear
+        ? context.colors.redLight
+        : context.colors.cardLight;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TactileWrapper(
+        enableHaptics: true,
+        onTap: () => _onPromptTap(prompt),
+        builder: (context, isActive) => AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isActive ? borderColor : context.colors.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Row(
+            children: [
+              SvgPicture.asset(
+                isClear
+                    ? 'assets/icons/components/trash.svg'
+                    : 'assets/icons/components/direct-right.svg',
+                width: 15,
+                height: 15,
+                colorFilter: ColorFilter.mode(
+                  isClear ? context.colors.red : context.colors.textSecondary,
+                  BlendMode.srcIn,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  prompt,
+                  style: TextStyle(
+                    color: isClear
+                        ? context.colors.red
+                        : context.colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: isClear ? FontWeight.w500 : FontWeight.normal,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   String _currentContactName = "";
   int? _currentAvatarId;
@@ -120,8 +242,30 @@ class _IndividualLedgerDetailScreenState
     _currentContactName = widget.contactName;
     _currentAvatarId = widget.avatarId; // <-- Initializes avatar immediately
     SyncService.onDataChanged.addListener(_handleDataChanged);
+    _inputFocusNode.addListener(() {
+      if (_inputFocusNode.hasFocus) {
+        Future.delayed(const Duration(milliseconds: 300), () {
+          _scrollToBottom();
+        });
+      }
+    });
     _loadCurrency();
     _loadTransactions();
+  }
+
+  void _scrollToBottom({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      if (animated) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _loadCurrency() async {
@@ -189,16 +333,37 @@ class _IndividualLedgerDetailScreenState
           widget.currentUserName, // 👈 Passes current user name as fallback
     );
 
+    final chatMessages = await _ledgerChatService.getLedgerChatMessages(
+      contextType: 'individual',
+      contextId: widget.contactId,
+    );
+
     if (!mounted) return;
     setState(() {
       _allTransactions = txs;
+      _messages = chatMessages;
       _netBalance = balance;
       _isLoading = false;
     });
 
+    if (!_hasDoneInitialScroll) {
+      _hasDoneInitialScroll = true;
+      _scrollToBottom(animated: false);
+    }
+
     if (!_hasMarkedInitialSeen) {
       _hasMarkedInitialSeen = true;
       unawaited(_markContactSeen(txs));
+    }
+  }
+
+  Future<void> _reloadMessages() async {
+    final chatMessages = await _ledgerChatService.getLedgerChatMessages(
+      contextType: 'individual',
+      contextId: widget.contactId,
+    );
+    if (mounted) {
+      setState(() => _messages = chatMessages);
     }
   }
 
@@ -232,6 +397,7 @@ class _IndividualLedgerDetailScreenState
     SyncService.onDataChanged.removeListener(_handleDataChanged);
     _inputController.dispose();
     _inputFocusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -499,7 +665,407 @@ class _IndividualLedgerDetailScreenState
     );
   }
 
-Widget _buildFloatingInputDock() {
+  Future<String?> _showPdfPasswordDialog() async {
+    final colors = context.colors;
+    final controller = TextEditingController();
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.card,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        title: Text(
+          "PDF Password Required",
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        content: SizedBox(
+          width: 320,
+          child: TextField(
+            controller: controller,
+            obscureText: true,
+            autofocus: true,
+            onSubmitted: (val) {
+              final pwd = val.trim();
+              if (pwd.isNotEmpty) {
+                Navigator.pop(ctx, pwd);
+              }
+            },
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: "Enter PDF password",
+              hintStyle: TextStyle(
+                color: colors.textSecondary.withValues(alpha: 0.5),
+                fontSize: 14,
+              ),
+              filled: true,
+              fillColor: colors.cardLight,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: colors.hero, width: 1.5),
+              ),
+            ),
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 16, 16),
+        actions: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TactileWrapper(
+                onTap: () => Navigator.pop(ctx, null),
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.cardLight
+                        : colors.cardLight.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Cancel",
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TactileWrapper(
+                enableHaptics: true,
+                onTap: () {
+                  final pwd = controller.text.trim();
+                  if (pwd.isNotEmpty) {
+                    Navigator.pop(ctx, pwd);
+                  }
+                },
+                builder: (context, isActive) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? colors.heroBackground
+                        : colors.heroBackground.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    "Unlock",
+                    style: TextStyle(
+                      color: colors.hero,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    controller.dispose();
+    return result;
+  }
+
+  Future<PdfPrepareResult?> _preparePdfAttachment(String filePath) async {
+    PdfPrepareResult result = await PdfUnlockService.preparePdf(filePath);
+
+    while (result.needsPassword) {
+      if (!mounted) return null;
+
+      if (result.wrongPassword) {
+        context.showSnackBar(
+          'Incorrect password. Please try again.',
+          type: SnackBarType.error,
+        );
+      }
+
+      final password = await _showPdfPasswordDialog();
+      if (password == null || password.isEmpty) {
+        return null;
+      }
+
+      result = await PdfUnlockService.preparePdf(filePath, password: password);
+    }
+
+    if (result.errorMessage != null) {
+      if (mounted) {
+        context.showSnackBar(result.errorMessage!, type: SnackBarType.error);
+      }
+      return null;
+    }
+
+    return result;
+  }
+
+  Future<void> _openDraft(
+    SharedTransactionModel draft, {
+    AttachmentModel? attachment,
+    int? existingUnsavedMessageId,
+  }) async {
+    if (!mounted) return;
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddEditSplitExpenseScreen(
+          contactId: widget.contactId,
+          initialPayerName: draft.paidByName,
+          groupMemberNames: [widget.currentUserName, widget.contactName],
+          draftTransaction: draft,
+        ),
+      ),
+    );
+
+    await _ledgerChatService.recordDraftOutcome(
+      contextType: 'individual',
+      contextId: widget.contactId,
+      saved: updated == true,
+      draft: draft,
+      attachment: attachment,
+      existingUnsavedMessageId: existingUnsavedMessageId,
+    );
+
+    if (!mounted) return;
+    if (updated == true) {
+      await _loadTransactions();
+    } else {
+      await _reloadMessages();
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _confirmClearChat() async {
+    final confirmed = await AppAlertDialog.show(
+      context,
+      title: 'Clear Chat?',
+      message:
+          'This only removes your local chat messages in this thread. Your shared transaction cards will stay—you can clear the ledger separately once settled.',
+      confirmText: 'Clear',
+      cancelText: 'Cancel',
+      isDestructive: true,
+    );
+
+    if (confirmed == true) {
+      await _ledgerChatService.clearChat(
+        contextType: 'individual',
+        contextId: widget.contactId,
+      );
+      if (mounted) {
+        setState(() {
+          _messages.clear();
+        });
+      }
+    }
+  }
+
+  Future<void> _sendMessage({
+    String? overrideText,
+    AttachmentModel? attachment,
+    MessageModel? retryMessage,
+  }) async {
+    if (_isContactDisconnected || _isSending) return;
+
+    final rawText = retryMessage != null
+        ? retryMessage.message
+        : (overrideText ?? _inputController.text);
+    final effectiveText = (rawText.trim().isEmpty && attachment != null)
+        ? 'Scan bill'
+        : rawText.trim();
+    if (effectiveText.isEmpty && attachment == null) return;
+
+    final effectiveAttachment =
+        attachment ??
+        (retryMessage?.attachmentPath != null &&
+                retryMessage!.attachmentPath!.isNotEmpty
+            ? AttachmentModel(
+                fileName:
+                    retryMessage.attachmentName ??
+                    retryMessage.attachmentPath!.split('/').last,
+                localPath: retryMessage.attachmentPath,
+                localThumbnailPath: retryMessage.attachmentThumbnailPath,
+                fileType: retryMessage.attachmentType ?? 'image/jpeg',
+                createdAt: retryMessage.createdAt,
+                updatedAt: retryMessage.createdAt,
+              )
+            : null);
+
+    final cleanCommand =
+        effectiveText.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (effectiveAttachment == null &&
+        retryMessage == null &&
+        cleanCommand == 'clearchat') {
+      _inputController.clear();
+      if (_messages.isNotEmpty) {
+        await _confirmClearChat();
+      }
+      return;
+    }
+
+    final isGreeting =
+        cleanCommand == 'hi' ||
+        cleanCommand == 'hello' ||
+        cleanCommand == 'hey';
+    if (effectiveAttachment == null && retryMessage == null && isGreeting) {
+      _inputController.clear();
+      setState(() => _isSending = true);
+      _scrollToBottom();
+
+      try {
+        await DatabaseHelper.instance.insertLedgerMessage(
+          contextType: 'individual',
+          contextId: widget.contactId,
+          role: 'user',
+          message: effectiveText,
+          metadata: const {'status': 'sent'},
+        );
+        await _reloadMessages();
+        _scrollToBottom();
+
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+
+        await DatabaseHelper.instance.insertLedgerMessage(
+          contextType: 'individual',
+          contextId: widget.contactId,
+          role: 'assistant',
+          message: 'Hi! How can I help you with this ledger today?',
+          metadata: const {'status': 'sent'},
+        );
+        await _reloadMessages();
+      } finally {
+        if (mounted) {
+          setState(() => _isSending = false);
+          _scrollToBottom();
+        }
+      }
+      return;
+    }
+
+    List<Uint8List>? preparedPdfPages;
+    int? preparedPdfPageCount;
+    final attachPath = effectiveAttachment?.localPath;
+    final isPdfAttach =
+        attachPath != null &&
+        attachPath.isNotEmpty &&
+        (attachPath.toLowerCase().endsWith('.pdf') ||
+            (effectiveAttachment?.fileType?.toLowerCase().contains('pdf') ??
+                false));
+
+    if (isPdfAttach) {
+      final prep = await _preparePdfAttachment(attachPath);
+      if (prep == null) return;
+      preparedPdfPages = prep.renderedPageImages;
+      preparedPdfPageCount = prep.pageCount;
+    }
+
+    if (retryMessage == null) {
+      final optimistic = LedgerChatMessage(
+        message: MessageModel(
+          role: 'user',
+          message: effectiveText,
+          createdAt: DateTime.now(),
+          status: 'sent',
+          attachmentPath: effectiveAttachment?.localPath,
+          attachmentName: effectiveAttachment?.fileName,
+          attachmentType: effectiveAttachment?.fileType,
+          attachmentThumbnailPath: effectiveAttachment?.localThumbnailPath,
+        ),
+      );
+      _inputController.clear();
+      setState(() {
+        _messages.add(optimistic);
+        _isSending = true;
+      });
+    } else {
+      setState(() {
+        final idx = _messages.indexWhere(
+          (m) => m.message.id == retryMessage.id,
+        );
+        if (idx != -1) {
+          _messages[idx] = LedgerChatMessage(
+            message: retryMessage.copyWith(status: 'sent'),
+          );
+        }
+        _isSending = true;
+      });
+    }
+    _scrollToBottom();
+
+    try {
+      final result = await _ledgerChatService.sendMessage(
+        effectiveText,
+        contextType: 'individual',
+        contextId: widget.contactId,
+        existingFailedMessageId: retryMessage?.id,
+        attachment: effectiveAttachment,
+        attachmentImagePages: preparedPdfPages,
+        attachmentPageCount: preparedPdfPageCount,
+      );
+
+      await _reloadMessages();
+      _scrollToBottom();
+
+      if (result?.draftSharedTransaction != null && mounted) {
+        await _openDraft(
+          result!.draftSharedTransaction!,
+          attachment: effectiveAttachment,
+        );
+      }
+    } on InsufficientAiCreditsException catch (e) {
+      await _reloadMessages();
+      if (mounted) {
+        if (retryMessage == null) {
+          _inputController.text = effectiveText;
+        }
+        context.showSnackBar(
+          e.message,
+          type: SnackBarType.error,
+        );
+      }
+    } catch (e) {
+      debugPrint('Error sending ledger chat message: $e');
+      await _reloadMessages();
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
+    }
+  }
+
+  Widget _buildFloatingInputDock() {
     return IgnorePointer(
       ignoring: _isContactDisconnected,
       child: Opacity(
@@ -512,56 +1078,7 @@ Widget _buildFloatingInputDock() {
               ? 'Connect again in order to send new transactions'
               : 'Ask Expillio',
           onSend: (text, attachment) async {
-            if (_isContactDisconnected) return;
-            setState(() => _isSending = true);
-
-            try {
-              final result = await _ledgerChatService.sendMessage(
-                text,
-                contextType: 'individual',
-                contextId: widget.contactId,
-                attachment: attachment,
-              );
-
-              if (!mounted) return;
-
-              // If Gemini generated a draft, launch your existing AddEditSplitExpenseScreen with the draft
-              if (result?.draftSharedTransaction != null) {
-                final updated = await Navigator.push<bool>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => AddEditSplitExpenseScreen(
-                      contactId: widget.contactId,
-                      initialPayerName:
-                          result!.draftSharedTransaction!.paidByName,
-                      groupMemberNames: [
-                        widget.currentUserName,
-                        widget.contactName,
-                      ],
-                      draftTransaction:
-                          result.draftSharedTransaction, // 👈 Pre-fills the screen
-                    ),
-                  ),
-                );
-
-                if (updated == true && mounted) {
-                  await _loadTransactions();
-                }
-              }
-            } on InsufficientAiCreditsException catch (e) {
-              if (mounted) {
-                context.showSnackBar(
-                  e.message,
-                  type: SnackBarType.error,
-                );
-              }
-            } catch (e) {
-              debugPrint("Error sending ledger chat message: $e");
-            } finally {
-              if (mounted) {
-                setState(() => _isSending = false);
-              }
-            }
+            await _sendMessage(overrideText: text, attachment: attachment);
           },
         ),
       ),
@@ -737,7 +1254,14 @@ Widget _buildFloatingInputDock() {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final items = _filteredTransactions;
+    final feedItems = <_IndividualFeedEntry>[
+      ..._filteredTransactions.map(_IndividualFeedEntry.transaction),
+      ..._messages.map(_IndividualFeedEntry.message),
+    ]..sort((a, b) => a.timestamp.toUtc().compareTo(b.timestamp.toUtc()));
+
+    final int? lastMessageId =
+        _messages.isNotEmpty ? _messages.last.message.id : null;
+    final bool showPills = _shouldShowPillsFor(feedItems);
 
     // Derived dynamic clearances based on measured dock height
     final double effectiveDockHeight = _isContactDisconnected ? 0.0 : _dockHeight;
@@ -893,7 +1417,7 @@ Widget _buildFloatingInputDock() {
                   Positioned.fill(
                     child: _isLoading
                         ? const Center(child: CircularProgressIndicator())
-                        : items.isEmpty
+                        : (feedItems.isEmpty && !_isSending)
                         ? Center(
                             child: Text(
                               "No shared transactions",
@@ -901,14 +1425,99 @@ Widget _buildFloatingInputDock() {
                             ),
                           )
                         : ListView.builder(
+                            controller: _scrollController,
                             physics: const ClampingScrollPhysics(),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: EdgeInsets.only(
                               top: 8,
                               bottom: bottomScrollClearance,
                             ),
-                            itemCount: items.length,
+                            itemCount:
+                                feedItems.length +
+                                (_isSending ? 1 : 0) +
+                                (showPills ? 1 : 0),
                             itemBuilder: (context, index) {
-                              return _buildTransactionTile(items[index]);
+                              if (_isSending && index == feedItems.length) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 16,
+                                    top: 8,
+                                    bottom: 8,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TypingIndicator(
+                                      color: colors.textSecondary,
+                                      dotSize: 8.0,
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              if (showPills && index == feedItems.length) {
+                                return IgnorePointer(
+                                  ignoring: _isDismissingPills,
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOut,
+                                    opacity: _isDismissingPills ? 0.0 : 1.0,
+                                    child: AnimatedSize(
+                                      duration: const Duration(
+                                        milliseconds: 200,
+                                      ),
+                                      curve: Curves.easeInOut,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 12,
+                                          top: 8,
+                                          bottom: 12,
+                                          right: 64,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: _currentPrompts
+                                              .map(_buildPromptPill)
+                                              .toList(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              final entry = feedItems[index];
+                              if (entry.transaction != null) {
+                                return KeyedSubtree(
+                                  key: ValueKey('tx_${entry.transaction!.id}'),
+                                  child: _buildTransactionTile(
+                                    entry.transaction!,
+                                  ),
+                                );
+                              }
+
+                              final chatEntry = entry.chatMessage!;
+                              final msg = chatEntry.message;
+                              final isLastMsg =
+                                  lastMessageId != null &&
+                                  msg.id == lastMessageId;
+
+                              return LedgerChatBubble(
+                                key: ValueKey('msg_${msg.id ?? index}'),
+                                message: msg,
+                                isLastMessage: isLastMsg,
+                                isSending: _isSending,
+                                draftStatus: chatEntry.draftStatus,
+                                onRetry: () => _sendMessage(retryMessage: msg),
+                                onOpenUnsavedDraft:
+                                    chatEntry.draftSharedTransaction != null
+                                    ? () => _openDraft(
+                                        chatEntry.draftSharedTransaction!,
+                                        existingUnsavedMessageId: msg.id,
+                                      )
+                                    : null,
+                              );
                             },
                           ),
                   ),
